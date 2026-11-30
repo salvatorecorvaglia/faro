@@ -787,17 +787,17 @@ pub(super) fn decode_value(row: &PgRow, idx: usize) -> Value {
             .map(|v| Value::Uuid(v.to_string())),
         "JSON" | "JSONB" => row.try_get::<serde_json::Value, _>(idx).map(Value::Json),
         "DATE" => row
-            .try_get::<chrono::NaiveDate, _>(idx)
+            .try_get::<time::Date, _>(idx)
             .map(|v| Value::Date(v.to_string())),
         "TIME" => row
-            .try_get::<chrono::NaiveTime, _>(idx)
-            .map(|v| Value::Time(v.to_string())),
+            .try_get::<time::Time, _>(idx)
+            .map(|v| Value::Time(crate::temporal::format_time(v))),
         "TIMESTAMP" => row
-            .try_get::<chrono::NaiveDateTime, _>(idx)
-            .map(|v| Value::Timestamp(v.to_string())),
+            .try_get::<time::PrimitiveDateTime, _>(idx)
+            .map(|v| Value::Timestamp(crate::temporal::format_timestamp(v))),
         "TIMESTAMPTZ" => row
-            .try_get::<chrono::DateTime<chrono::Utc>, _>(idx)
-            .map(|v| Value::Timestamp(v.to_rfc3339())),
+            .try_get::<time::OffsetDateTime, _>(idx)
+            .map(|v| Value::Timestamp(crate::temporal::format_zoned(v))),
         "BYTEA" => row.try_get::<Vec<u8>, _>(idx).map(Value::Bytes),
         "TEXT" | "VARCHAR" | "BPCHAR" | "NAME" | "CHAR" => {
             row.try_get::<String, _>(idx).map(Value::Text)
@@ -868,17 +868,35 @@ pub(super) fn decode_text(type_name: &str, text: &str) -> Value {
         "TIMESTAMP" => Value::Timestamp(text.to_string()),
         // Rendered in the session's zone; normalised to RFC 3339 UTC, as the
         // other engines' zoned timestamps are.
-        "TIMESTAMPTZ" => chrono::DateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S%.f%#z")
-            .map_or_else(
-                |_| Value::Timestamp(text.to_string()),
-                |t| Value::Timestamp(t.with_timezone(&chrono::Utc).to_rfc3339()),
-            ),
+        "TIMESTAMPTZ" => Value::Timestamp(
+            parse_zoned_text(text)
+                .map(crate::temporal::format_zoned)
+                .unwrap_or_else(|| text.to_string()),
+        ),
         "BYTEA" => text
             .strip_prefix("\\x")
             .and_then(decode_hex)
             .map_or_else(text_value, Value::Bytes),
         _ => text_value(),
     }
+}
+
+fn parse_zoned_text(text: &str) -> Option<time::OffsetDateTime> {
+    use time::{format_description::well_known::Rfc3339, OffsetDateTime, UtcOffset};
+
+    let (date, clock) = text.split_once(' ')?;
+    let mut iso = format!("{date}T{clock}");
+    // PostgreSQL omits the minutes when the offset is a whole number of hours.
+    if let Some(offset) = clock.rfind(['+', '-']) {
+        match clock.len() - offset {
+            3 => iso.push_str(":00"),
+            5 if !clock[offset..].contains(':') => iso.insert(iso.len() - 2, ':'),
+            _ => {}
+        }
+    }
+    OffsetDateTime::parse(&iso, &Rfc3339)
+        .ok()?
+        .checked_to_offset(UtcOffset::UTC)
 }
 
 /// `\x0a1b`'s digits as bytes.
@@ -962,6 +980,10 @@ mod tests {
         assert_eq!(
             decode_text("TIMESTAMPTZ", "2024-01-01 10:00:00+02"),
             Value::Timestamp("2024-01-01T08:00:00+00:00".into())
+        );
+        assert_eq!(
+            decode_text("TIMESTAMPTZ", "2024-01-01 23:59:59.1234-03:30"),
+            Value::Timestamp("2024-01-02T03:29:59.123400+00:00".into())
         );
     }
 

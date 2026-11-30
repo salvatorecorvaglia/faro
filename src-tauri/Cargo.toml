@@ -35,9 +35,9 @@ futures = "0.3"
 # sqlx handles the network SQL engines; rusqlite bundles SQLite for local files.
 # The mysql driver also serves MariaDB.
 # Direct engine crates avoid resolving SQLx's optional SQLite native library.
-sqlx-core = { version = "0.9.1", default-features = false, features = ["_rt-tokio", "_tls-rustls-ring-webpki", "chrono", "uuid", "bigdecimal", "json"] }
-sqlx-postgres = {version = "0.9", default-features = false, features = ["chrono", "uuid", "bigdecimal", "json"]}
-sqlx-mysql = {version = "0.9", default-features = false, features = ["chrono", "uuid", "bigdecimal", "json"]}
+sqlx-core = { version = "0.9.1", default-features = false, features = ["_rt-tokio", "_tls-rustls-ring-webpki", "time", "uuid", "bigdecimal", "json"] }
+sqlx-postgres = {version = "0.9", default-features = false, features = ["time", "uuid", "bigdecimal", "json"]}
+sqlx-mysql = {version = "0.9", default-features = false, features = ["time", "uuid", "bigdecimal", "json"]}
 
 # SQLite sessions and the settings store share rusqlite and one native SQLite library.
 rusqlite = { version = "0.43.0", features = ["bundled", "column_decltype"] }
@@ -45,7 +45,7 @@ rusqlite = { version = "0.43.0", features = ["bundled", "column_decltype"] }
 # Keychain on macOS, Credential Manager on Windows, Secret Service on Linux.
 keyring = "4"
 
-chrono = { version = "0.4", features = ["serde"] }
+time = { version = "0.3", features = ["large-dates", "parsing"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 # Arbitrary-precision decimals. Version tracks sqlx's, so the `BigDecimal`
 # decoded out of a row is the same type this crate names.
@@ -73,7 +73,7 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls", "q
 
 # SQL Server. tiberius is not sqlx: it has no pool of its own and needs a
 # tokio-util compat layer over the socket, so bb8 supplies the pooling.
-tiberius = { version = "0.13.0", default-features = false, features = ["native-tls", "tds73", "chrono"] }
+tiberius = { version = "0.13.0", default-features = false, features = ["native-tls", "tds73", "time"] }
 bb8 = "0.9"
 # The local bb8 manager uses the same Tiberius version as the driver.
 

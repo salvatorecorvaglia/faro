@@ -543,17 +543,17 @@ pub(super) fn decode_value(row: &MySqlRow, idx: usize) -> Value {
             .try_get::<bigdecimal::BigDecimal, _>(idx)
             .map(|v| Value::Decimal(v.normalized().to_plain_string())),
         "DATE" => row
-            .try_get::<chrono::NaiveDate, _>(idx)
+            .try_get::<time::Date, _>(idx)
             .map(|v| Value::Date(v.to_string())),
         "TIME" => row
-            .try_get::<chrono::NaiveTime, _>(idx)
-            .map(|v| Value::Time(v.to_string())),
+            .try_get::<time::Time, _>(idx)
+            .map(|v| Value::Time(crate::temporal::format_time(v))),
         "DATETIME" => row
-            .try_get::<chrono::NaiveDateTime, _>(idx)
-            .map(|v| Value::Timestamp(v.to_string())),
+            .try_get::<time::PrimitiveDateTime, _>(idx)
+            .map(|v| Value::Timestamp(crate::temporal::format_timestamp(v))),
         "TIMESTAMP" => row
-            .try_get::<chrono::DateTime<chrono::Utc>, _>(idx)
-            .map(|v| Value::Timestamp(v.to_rfc3339())),
+            .try_get::<time::OffsetDateTime, _>(idx)
+            .map(|v| Value::Timestamp(crate::temporal::format_zoned(v))),
         "JSON" => row.try_get::<serde_json::Value, _>(idx).map(Value::Json),
         "BLOB" | "TINYBLOB" | "MEDIUMBLOB" | "LONGBLOB" | "BINARY" | "VARBINARY" => {
             row.try_get::<Vec<u8>, _>(idx).map(Value::Bytes)

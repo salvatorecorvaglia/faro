@@ -12,6 +12,7 @@ mod smoke;
 pub mod sql;
 mod sqlx;
 pub mod store;
+mod temporal;
 pub mod transfer;
 
 use commands::AppState;

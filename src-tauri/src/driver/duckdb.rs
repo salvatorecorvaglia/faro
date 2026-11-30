@@ -879,9 +879,9 @@ fn decode_value(value: ValueRef<'_>) -> Value {
 
 /// A day count since the epoch, as an ISO-8601 date.
 fn format_date(days: i32) -> String {
-    chrono::DateTime::from_timestamp(days as i64 * 86_400, 0)
-        .map(|d| d.date_naive().to_string())
-        .unwrap_or_else(|| days.to_string())
+    time::OffsetDateTime::from_unix_timestamp(i64::from(days) * 86_400)
+        .map(|d| d.date().to_string())
+        .unwrap_or_else(|_| days.to_string())
 }
 
 /// An interval as DuckDB itself prints it — `1 year 2 months 3 days
@@ -979,25 +979,32 @@ fn duck_json(value: &duckdb::types::Value) -> serde_json::Value {
 
 /// Convert a DuckDB timestamp to ISO-8601.
 fn format_timestamp(unit: TimeUnit, value: i64) -> String {
-    let (secs, nanos) = split_unit(unit, value);
-    chrono::DateTime::from_timestamp(secs, nanos)
-        .map(|d| d.naive_utc().to_string())
+    duck_instant(unit, value)
+        .map(|d| {
+            crate::temporal::format_timestamp(time::PrimitiveDateTime::new(d.date(), d.time()))
+        })
         .unwrap_or_else(|| value.to_string())
 }
 
 /// A TIMESTAMPTZ instant as RFC 3339 in UTC, offset included.
 fn format_timestamp_utc(unit: TimeUnit, value: i64) -> String {
-    let (secs, nanos) = split_unit(unit, value);
-    chrono::DateTime::from_timestamp(secs, nanos)
-        .map(|d| d.to_rfc3339())
+    duck_instant(unit, value)
+        .map(crate::temporal::format_zoned)
         .unwrap_or_else(|| value.to_string())
 }
 
 fn format_time(unit: TimeUnit, value: i64) -> String {
-    let (secs, nanos) = split_unit(unit, value);
-    chrono::DateTime::from_timestamp(secs, nanos)
-        .map(|d| d.time().to_string())
+    duck_instant(unit, value)
+        .map(|d| crate::temporal::format_time(d.time()))
         .unwrap_or_else(|| value.to_string())
+}
+
+fn duck_instant(unit: TimeUnit, value: i64) -> Option<time::OffsetDateTime> {
+    let (secs, nanos) = split_unit(unit, value);
+    time::OffsetDateTime::from_unix_timestamp_nanos(
+        i128::from(secs) * 1_000_000_000 + i128::from(nanos),
+    )
+    .ok()
 }
 
 /// Split a unit-scaled instant into whole seconds and leftover nanoseconds.
@@ -1079,8 +1086,8 @@ mod tests {
 
     #[test]
     fn negative_instants_do_not_produce_a_negative_nanosecond_part() {
-        // Euclidean division keeps the remainder non-negative, which is what
-        // chrono requires; a plain `%` would yield an invalid timestamp.
+        // Euclidean division keeps the remainder non-negative, so the
+        // fractional part is always a valid nanosecond count.
         let (secs, nanos) = split_unit(TimeUnit::Millisecond, -1_500);
         assert_eq!(secs, -2);
         assert_eq!(nanos, 500_000_000);

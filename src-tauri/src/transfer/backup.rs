@@ -136,7 +136,11 @@ pub async fn write_backup_with_consistency(
     let mut out = super::writer::Buffer::default();
 
     writeln!(out, "-- Faro backup")?;
-    writeln!(out, "-- Generated {}", chrono::Utc::now().to_rfc3339())?;
+    writeln!(
+        out,
+        "-- Generated {}",
+        crate::temporal::format_zoned(time::OffsetDateTime::now_utc())
+    )?;
     writeln!(
         out,
         "-- Data consistency: {}",

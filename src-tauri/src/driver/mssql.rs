@@ -1021,10 +1021,7 @@ fn decode_value(cell: &ColumnData<'static>) -> Value {
         ColumnData::DateTime(_) | ColumnData::SmallDateTime(_) | ColumnData::DateTime2(_) => {
             decode_temporal(cell, TemporalKind::Timestamp)
         }
-        // `datetimeoffset` carries a zone, and tiberius decodes it only into
-        // `DateTime<FixedOffset>` — `NaiveDateTime::from_sql` rejects it. Sent
-        // down the naive path it failed to decode and became a silent NULL,
-        // which is exactly the outcome `Value::Unsupported` exists to avoid.
+        // Decode the stored UTC offset alongside the local date and time.
         ColumnData::DateTimeOffset(_) => decode_temporal(cell, TemporalKind::TimestampTz),
         ColumnData::Date(_) => decode_temporal(cell, TemporalKind::Date),
         ColumnData::Time(_) => decode_temporal(cell, TemporalKind::Time),
@@ -1039,19 +1036,10 @@ enum TemporalKind {
     TimestampTz,
 }
 
-/// Convert a temporal column through tiberius' chrono support.
-///
-/// tiberius' own date types are wire representations rather than calendar
-/// values, so they are read out via `FromSql` into chrono types instead of being
-/// destructured by hand.
-/// A decode failure becomes `Unsupported`, not `Null`.
-///
-/// The two are different facts: NULL is what the database holds, `Unsupported`
-/// means Faro could not read what it holds. Collapsing the second into the
-/// first makes a driver gap look like user data.
+/// Decode a temporal column through Tiberius, preserving SQL NULL and decode errors.
 fn decode_temporal(cell: &ColumnData<'static>, kind: TemporalKind) -> Value {
-    use tiberius::time::chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, NaiveTime};
     use tiberius::FromSql;
+    use time::{Date, OffsetDateTime, PrimitiveDateTime, Time};
 
     /// `Ok(None)` is a real SQL NULL; `Err` is a decode failure.
     fn resolve<T>(
@@ -1067,22 +1055,20 @@ fn decode_temporal(cell: &ColumnData<'static>, kind: TemporalKind) -> Value {
     }
 
     match kind {
-        TemporalKind::Date => resolve(NaiveDate::from_sql(cell), "date", |d| {
-            Value::Date(d.to_string())
+        TemporalKind::Date => resolve(Date::from_sql(cell), "date", |d| Value::Date(d.to_string())),
+        TemporalKind::Time => resolve(Time::from_sql(cell), "time", |t| {
+            Value::Time(crate::temporal::format_time(t))
         }),
-        TemporalKind::Time => resolve(NaiveTime::from_sql(cell), "time", |t| {
-            Value::Time(t.to_string())
-        }),
-        TemporalKind::Timestamp => resolve(NaiveDateTime::from_sql(cell), "datetime2", |t| {
-            Value::Timestamp(t.to_string())
+        TemporalKind::Timestamp => resolve(PrimitiveDateTime::from_sql(cell), "datetime2", |t| {
+            Value::Timestamp(crate::temporal::format_timestamp(t))
         }),
         // Rendered RFC 3339 so the offset survives into the UI and any dump,
         // matching what the Postgres driver does for `timestamptz`.
-        TemporalKind::TimestampTz => resolve(
-            DateTime::<FixedOffset>::from_sql(cell),
-            "datetimeoffset",
-            |t| Value::Timestamp(t.to_rfc3339()),
-        ),
+        TemporalKind::TimestampTz => {
+            resolve(OffsetDateTime::from_sql(cell), "datetimeoffset", |t| {
+                Value::Timestamp(crate::temporal::format_zoned(t))
+            })
+        }
     }
 }
 

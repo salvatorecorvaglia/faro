@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Replace Faro's direct `chrono` dependency with `time` for SQL driver and
+  backup timestamps. DuckDB still pulls in `chrono` through Apache Arrow.
+
 ## [1.3.1] - 2026-11-23
 
 ### Added
