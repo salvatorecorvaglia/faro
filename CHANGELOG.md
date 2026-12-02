@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-02
+
 ### Changed
 
 - Replace Faro's direct `chrono` dependency with `time` for SQL driver and
-  backup timestamps. DuckDB still pulls in `chrono` through Apache Arrow.
+  backup timestamps, preserving fractional precision in query results and dumps.
+  DuckDB still pulls in `chrono` through Apache Arrow.
+- Update pnpm, CodeMirror, React Virtual, SQL Formatter, React Resizable Panels, and development dependencies. Update Tauri to `2.13.0` and its dialog plugin to `2.9.0`.
+- Update DuckDB to `1.20001.0`, ZIP to `9.8.2`, and the Excel libraries Calamine and rust_xlsxwriter to `0.39.0` and `0.105.0`, respectively.
 
 ## [1.3.1] - 2026-11-23
 
