@@ -37,15 +37,6 @@ If you'd like to implement a feature or fix a bug:
 
 ## Development Environment Setup
 
-### Prerequisites
-
-Make sure you have installed:
-
-- **Node.js**: `v20.0.0` or higher (v22 recommended)
-- **Rust**: `1.94` or higher (`rustup update stable`)
-- **Docker & Docker Compose**: Required for running integration tests against real database engines.
-- **Tauri Prerequisites**: Refer to [Tauri v2 Documentation](https://v2.tauri.app/start/prerequisites/) for OS-specific native build tools (e.g. `libwebkit2gtk-4.1-dev` on Linux, Xcode command line tools on macOS).
-
 ### Local Setup
 
 1. **Clone your fork**:

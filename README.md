@@ -43,14 +43,6 @@
 
 ## Quick Start 🚀
 
-### Prerequisites
-
-Ensure you have the following installed on your machine:
-
-- **Node.js**: `v20.0.0` or higher (v22 recommended)
-- **Rust Toolchain**: `1.94`+ (`rustup update stable`)
-- **System Dependencies for Tauri v2**: Refer to the official [Tauri Prerequisites Guide](https://v2.tauri.app/start/prerequisites/) for your operating system (macOS Xcode tools, Linux `libwebkit2gtk-4.1-dev`, or Windows C++ Build Tools).
-
 ### Installation
 
 1. **Clone the repository**:
