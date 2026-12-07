@@ -24,7 +24,7 @@ tauri-plugin-process = "2.4.0"
 # `rc` lets a command return an `Arc` it also keeps in the result cache, so
 # caching a result costs no second copy of its rows.
 serde = { version = "1", features = ["derive", "rc"] }
-serde_json = "1.0.154"
+serde_json = "1.0.157"
 thiserror = "2"
 
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
