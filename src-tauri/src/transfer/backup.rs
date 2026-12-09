@@ -615,35 +615,177 @@ pub async fn restore(
     script: &str,
     options: &RestoreOptions,
     cancel: tokio_util::sync::CancellationToken,
-    mut on_progress: impl FnMut(usize, usize),
+    on_progress: impl FnMut(usize, usize),
 ) -> Result<RestoreResult> {
     // Comment-only fragments survive the split — the dump's own header is one.
     // Dropping them here means the count reported to the user is the number of
     // statements that will actually run, and that a file of nothing but
     // comments is correctly recognized as having no SQL in it.
-    let statements = sql::executable_statements(script, driver.dialect().lex_rules());
+    let rules = driver.dialect().lex_rules();
+    let statements = sql::executable_statements(script, rules);
+    let total = statements.len();
+    let explicit_transactions = statements
+        .iter()
+        .any(|statement| controls_transaction(statement, rules));
+    restore_statements(
+        driver,
+        futures::stream::iter(statements.into_iter().map(Ok)),
+        total,
+        explicit_transactions,
+        options,
+        cancel,
+        on_progress,
+    )
+    .await
+}
 
-    if statements.is_empty() {
+fn controls_transaction(statement: &str, rules: sql::LexRules) -> bool {
+    let words = sql::bare_words_up_to(statement, rules, 2, false);
+    matches!(
+        words.first().map(String::as_str),
+        Some("BEGIN" | "COMMIT" | "ROLLBACK" | "SAVEPOINT" | "RELEASE")
+    ) || (words.first().is_some_and(|word| word == "START")
+        && words.get(1).is_some_and(|word| word == "TRANSACTION"))
+}
+
+pub(crate) struct PreparedDump {
+    file: std::fs::File,
+    rules: sql::LexRules,
+    explicit_transactions: bool,
+    pub total: usize,
+    pub bytes: u64,
+    pub has_schema: bool,
+    pub first_lines: Vec<String>,
+}
+
+pub(crate) async fn prepare_dump(
+    path: std::path::PathBuf,
+    rules: sql::LexRules,
+    prepare_cancel: tokio_util::sync::CancellationToken,
+) -> Result<PreparedDump> {
+    use std::io::{Read, Seek, Write};
+
+    tokio::task::spawn_blocking(move || {
+        let mut source = std::fs::File::open(path)?;
+        let mut prepared = tempfile::tempfile()?;
+        let mut buffer = [0; 64 * 1024];
+        loop {
+            if prepare_cancel.is_cancelled() {
+                return Err(FaroError::Cancelled);
+            }
+            let count = source.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            prepared.write_all(&buffer[..count])?;
+        }
+        let bytes = prepared.stream_position()?;
+        prepared.rewind()?;
+        let mut header = Vec::new();
+        (&mut prepared).take(4096).read_to_end(&mut header)?;
+        let first_lines = String::from_utf8_lossy(&header)
+            .lines()
+            .take(6)
+            .map(|line| line.chars().take(512).collect())
+            .collect();
+        prepared.rewind()?;
+        let mut has_schema = false;
+        let mut total = 0;
+        let mut explicit_transactions = false;
+        super::sql_file::visit_sql(&mut prepared, rules, &prepare_cancel, |statement| {
+            total += 1;
+            let words = sql::bare_words_up_to(statement, rules, 2, false);
+            has_schema |= words.first().is_some_and(|word| word == "CREATE")
+                && words.get(1).is_some_and(|word| word == "TABLE");
+            explicit_transactions |= controls_transaction(statement, rules);
+            Ok(())
+        })?;
+        prepared.rewind()?;
+        Ok(PreparedDump {
+            file: prepared,
+            rules,
+            total,
+            explicit_transactions,
+            bytes,
+            has_schema,
+            first_lines,
+        })
+    })
+    .await
+    .map_err(|error| FaroError::Io(error.to_string()))?
+}
+
+pub(crate) async fn restore_file(
+    driver: &dyn Driver,
+    prepared: PreparedDump,
+    options: &RestoreOptions,
+    cancel: tokio_util::sync::CancellationToken,
+    on_progress: impl FnMut(usize, usize),
+) -> Result<RestoreResult> {
+    let PreparedDump {
+        mut file,
+        rules,
+        total,
+        explicit_transactions,
+        ..
+    } = prepared;
+    let (sender, receiver) = tokio::sync::mpsc::channel(1);
+    let read_cancel = cancel.clone();
+    let reader = tokio::task::spawn_blocking(move || {
+        let result = super::sql_file::visit_sql(&mut file, rules, &read_cancel, |statement| {
+            sender
+                .blocking_send(Ok(statement.to_owned()))
+                .map_err(|_| FaroError::Cancelled)
+        });
+        if let Err(error) = result {
+            let _ = sender.blocking_send(Err(error));
+        }
+    });
+    let statements = futures::stream::unfold(receiver, |mut receiver| async move {
+        receiver.recv().await.map(|statement| (statement, receiver))
+    });
+    let result = restore_statements(
+        driver,
+        statements,
+        total,
+        explicit_transactions,
+        options,
+        cancel,
+        on_progress,
+    )
+    .await;
+    reader
+        .await
+        .map_err(|error| FaroError::Io(error.to_string()))?;
+    result
+}
+
+async fn restore_statements(
+    driver: &dyn Driver,
+    statements: impl futures::Stream<Item = Result<String>>,
+    total: usize,
+    explicit_transactions: bool,
+    options: &RestoreOptions,
+    cancel: tokio_util::sync::CancellationToken,
+    mut on_progress: impl FnMut(usize, usize),
+) -> Result<RestoreResult> {
+    use futures::StreamExt;
+
+    if total == 0 {
         return Err(FaroError::Other(
             "the file contains no SQL statements".into(),
         ));
     }
-
-    let total = statements.len();
-    let mut failed = 0usize;
+    let mut failed = 0;
     let mut errors = Vec::new();
-
     let dialect = driver.dialect();
-    // Only worth a transaction when the caller wants to stop at the first
-    // failure — "continue past errors" is a request for partial application, so
-    // rolling the whole thing back would be the opposite of what was asked.
-    //
-    // `ddl_is_transactional` matters as much as `supports_transactions`: a dump
-    // is mostly DDL, and on MySQL every `CREATE TABLE` commits implicitly, so
-    // opening a transaction there would promise an atomicity it cannot deliver.
     let atomic =
         options.stop_on_error && dialect.supports_transactions() && dialect.ddl_is_transactional();
-
+    if atomic && explicit_transactions {
+        return Err(FaroError::Other(
+            "This script controls its own transactions. Disable “Stop at the first error” to run it without Faro’s atomic restore wrapper.".into(),
+        ));
+    }
     if atomic {
         driver
             .execute(
@@ -653,8 +795,19 @@ pub async fn restore(
             .await?;
     }
 
-    for (index, stmt) in statements.iter().enumerate() {
-        let result = driver.execute(stmt, cancel.clone()).await;
+    let mut statements = std::pin::pin!(statements);
+    let mut index = 0;
+    while let Some(statement) = statements.next().await {
+        let result = match statement {
+            Ok(statement) => driver.execute(&statement, cancel.clone()).await,
+            Err(FaroError::Cancelled) => Err(FaroError::Cancelled),
+            Err(error) => {
+                let outcome = abort_outcome(driver, atomic, index, total).await;
+                return Err(FaroError::Other(format!(
+                    "{error}\n\nRestore stopped. {outcome}"
+                )));
+            }
+        };
 
         // Cancellation always stops the restore, regardless of stop_on_error
         // — that flag is about how to react to a *statement failing*, not
@@ -673,15 +826,24 @@ pub async fn restore(
                     "{message}\n\nRestore stopped. {outcome}"
                 )));
             }
-            errors.push(message);
+            if errors.len() < 100 {
+                errors.push(message.chars().take(4096).collect());
+            }
         }
 
-        on_progress(index + 1, total);
+        index += 1;
+        on_progress(index, total);
     }
 
     if cancel.is_cancelled() {
         let outcome = abort_outcome(driver, atomic, total, total).await;
         return Err(FaroError::Other(format!("Restore cancelled.\n\n{outcome}")));
+    }
+    if index != total {
+        let outcome = abort_outcome(driver, atomic, index, total).await;
+        return Err(FaroError::Other(format!(
+            "The dump ended unexpectedly. {outcome}"
+        )));
     }
     if atomic {
         driver

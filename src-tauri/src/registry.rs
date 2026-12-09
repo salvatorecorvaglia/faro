@@ -5,7 +5,8 @@
 //! runaway statement to finish.
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
 
@@ -24,9 +25,52 @@ struct Open {
     name: String,
     config: Option<crate::model::ConnectionConfig>,
     credentials_changed: bool,
+    operations: Arc<SessionOperations>,
 }
 
-type SubmissionLock = Arc<tokio::sync::Mutex<()>>;
+type OperationLock = tokio::sync::Mutex<()>;
+type OperationLocks<K> = Mutex<HashMap<K, Weak<OperationLock>>>;
+
+fn operation_lock<K: Eq + std::hash::Hash>(
+    locks: &OperationLocks<K>,
+    key: K,
+) -> Arc<OperationLock> {
+    let mut locks = locks.lock().unwrap_or_else(|error| error.into_inner());
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    let lock = locks.entry(key).or_default();
+    lock.upgrade().unwrap_or_else(|| {
+        let active = Arc::new(OperationLock::new(()));
+        *lock = Arc::downgrade(&active);
+        active
+    })
+}
+
+struct SessionOperations {
+    generation: uuid::Uuid,
+    lifetime: CancellationToken,
+    editor: tokio::sync::Mutex<()>,
+    managed: tokio::sync::Mutex<()>,
+}
+
+impl Default for SessionOperations {
+    fn default() -> Self {
+        Self {
+            generation: uuid::Uuid::new_v4(),
+            lifetime: CancellationToken::new(),
+            editor: tokio::sync::Mutex::new(()),
+            managed: tokio::sync::Mutex::new(()),
+        }
+    }
+}
+
+pub(crate) struct SessionStatus {
+    pub driver: Arc<dyn Driver>,
+    pub config: Option<crate::model::ConnectionConfig>,
+    pub credentials_changed: bool,
+    pub generation: uuid::Uuid,
+}
+
+type RunningKey = (String, String);
 
 #[derive(Default)]
 pub struct Registry {
@@ -37,54 +81,41 @@ pub struct Registry {
     /// inside, so a blocking lock costs nothing — and it is what lets
     /// [`QueryGuard`]'s `Drop` deregister a finished query, which an async lock
     /// could not do from `Drop` at all.
-    running: Mutex<HashMap<String, CancellationToken>>,
-    submissions: Mutex<HashMap<(String, bool), SubmissionLock>>,
+    running: Mutex<HashMap<RunningKey, CancellationToken>>,
+    lifecycle: OperationLocks<String>,
+    active_operations: AtomicUsize,
 }
 
 impl Registry {
     pub fn has_running_operations(&self) -> bool {
-        !self.lock_running().is_empty()
+        self.active_operations.load(Ordering::Acquire) != 0
     }
 
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Hold for a complete editor submission so scripts cannot interleave.
-    pub async fn submission(
-        &self,
-        connection_id: &str,
-        cancel: CancellationToken,
-    ) -> Result<tokio::sync::OwnedMutexGuard<()>> {
-        self.operation(connection_id, cancel, false).await
+    pub async fn lifecycle(&self, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        operation_lock(&self.lifecycle, id.to_string())
+            .lock_owned()
+            .await
     }
 
-    pub async fn managed_submission(
+    pub async fn begin_operation(
         &self,
         connection_id: &str,
-        cancel: CancellationToken,
-    ) -> Result<tokio::sync::OwnedMutexGuard<()>> {
-        self.operation(connection_id, cancel, true).await
-    }
-
-    async fn operation(
-        &self,
-        connection_id: &str,
-        cancel: CancellationToken,
-        managed: bool,
-    ) -> Result<tokio::sync::OwnedMutexGuard<()>> {
-        let lock = self
-            .submissions
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry((connection_id.to_string(), managed))
-            .or_default()
-            .clone();
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => Err(FaroError::Cancelled),
-            guard = lock.lock_owned() => Ok(guard),
+        query_id: &str,
+        writable: bool,
+    ) -> Result<(Arc<dyn Driver>, bool, QueryGuard<'_>)> {
+        let drivers = self.drivers.read().await;
+        let open = drivers
+            .get(connection_id)
+            .ok_or_else(|| FaroError::NotConnected(connection_id.to_owned()))?;
+        if writable && open.read_only {
+            return Err(FaroError::read_only(&open.name, None));
         }
+        let guard = self.register(connection_id, query_id, open.operations.clone());
+        Ok((open.driver.clone(), open.read_only, guard))
     }
 
     pub async fn insert(
@@ -112,6 +143,7 @@ impl Registry {
             name,
             config,
             credentials_changed: false,
+            operations: Arc::default(),
         };
         // Replacing an entry drops the old pool; close it first so its sockets
         // are released rather than left to the Drop impl at an unknown time.
@@ -126,6 +158,7 @@ impl Registry {
             drivers.insert(connection_id, entry)
         };
         if let Some(old) = replaced {
+            old.operations.lifetime.cancel();
             old.driver.close().await;
         }
     }
@@ -140,11 +173,24 @@ impl Registry {
         &self,
         connection_id: &str,
     ) -> (bool, Option<crate::model::ConnectionConfig>, bool) {
-        let drivers = self.drivers.read().await;
-        match drivers.get(connection_id) {
-            Some(open) => (true, open.config.clone(), open.credentials_changed),
-            None => (false, None, false),
-        }
+        self.session_status(connection_id)
+            .await
+            .map_or((false, None, false), |session| {
+                (true, session.config, session.credentials_changed)
+            })
+    }
+
+    pub(crate) async fn session_status(&self, connection_id: &str) -> Option<SessionStatus> {
+        self.drivers
+            .read()
+            .await
+            .get(connection_id)
+            .map(|open| SessionStatus {
+                driver: open.driver.clone(),
+                config: open.config.clone(),
+                credentials_changed: open.credentials_changed,
+                generation: open.operations.generation,
+            })
     }
 
     pub async fn active_config(
@@ -213,14 +259,13 @@ impl Registry {
 
     /// Close and forget a connection, cancelling anything still running on it.
     pub async fn remove(&self, connection_id: &str) {
-        // Cancel first: a query holding a pool slot would otherwise delay close.
-        self.cancel_for_connection(connection_id);
         // Guard dropped before the await; see the note in `insert`.
         let removed = {
             let mut drivers = self.drivers.write().await;
             drivers.remove(connection_id)
         };
         if let Some(open) = removed {
+            open.operations.lifetime.cancel();
             open.driver.close().await;
         }
     }
@@ -233,18 +278,14 @@ impl Registry {
         }
     }
 
-    /// Register a query as running, returning a guard that deregisters it.
-    ///
-    /// A guard rather than a matching `end_query` call. The call was an ordinary
-    /// statement near the end of each command, and any `?` between the two
-    /// skipped it — `export_table`'s `JoinError` path did exactly that — leaving
-    /// a token in the map that nothing would ever remove. A later `disconnect`
-    /// would then "cancel" a query that had finished long ago.
-    ///
-    /// The key embeds the connection id so disconnecting can cancel everything
-    /// running on that connection.
-    pub fn begin_query(&self, connection_id: &str, query_id: &str) -> QueryGuard<'_> {
-        let token = CancellationToken::new();
+    fn register(
+        &self,
+        connection_id: &str,
+        query_id: &str,
+        operations: Arc<SessionOperations>,
+    ) -> QueryGuard<'_> {
+        self.active_operations.fetch_add(1, Ordering::AcqRel);
+        let token = operations.lifetime.child_token();
         let key = running_key(connection_id, query_id);
         if let Some(previous) = self.lock_running().insert(key.clone(), token.clone()) {
             previous.cancel();
@@ -253,6 +294,7 @@ impl Registry {
             registry: self,
             key,
             token,
+            operations,
         }
     }
 
@@ -260,7 +302,7 @@ impl Registry {
     ///
     /// A panic elsewhere must not make every later query unrunnable; the map is
     /// only ever left in a consistent state.
-    fn lock_running(&self) -> std::sync::MutexGuard<'_, HashMap<String, CancellationToken>> {
+    fn lock_running(&self) -> std::sync::MutexGuard<'_, HashMap<RunningKey, CancellationToken>> {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -279,13 +321,9 @@ impl Registry {
         }
     }
 
-    fn cancel_for_connection(&self, connection_id: &str) {
-        let prefix = format!("{connection_id}\u{1}");
-        for (key, token) in self.lock_running().iter() {
-            if key.starts_with(&prefix) {
-                token.cancel();
-            }
-        }
+    #[cfg(test)]
+    fn begin_query(&self, connection_id: &str, query_id: &str) -> QueryGuard<'_> {
+        self.register(connection_id, query_id, Arc::default())
     }
 }
 
@@ -295,11 +333,34 @@ impl Registry {
 /// registration — see [`Registry::begin_query`].
 pub struct QueryGuard<'a> {
     registry: &'a Registry,
-    key: String,
+    key: RunningKey,
     token: CancellationToken,
+    operations: Arc<SessionOperations>,
 }
 
 impl QueryGuard<'_> {
+    pub fn require_generation(&self, expected: Option<uuid::Uuid>) -> Result<()> {
+        if expected.is_some_and(|generation| generation != self.operations.generation) {
+            return Err(FaroError::Conflict(
+                "The connection was reopened. Refresh the table before continuing.".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub async fn submission(&self, managed: bool) -> Result<tokio::sync::MutexGuard<'_, ()>> {
+        let lock = if managed {
+            &self.operations.managed
+        } else {
+            &self.operations.editor
+        };
+        tokio::select! {
+            biased;
+            _ = self.token.cancelled() => Err(FaroError::Cancelled),
+            guard = lock.lock() => Ok(guard),
+        }
+    }
+
     /// The token to hand the driver, so a runaway statement can be aborted.
     pub fn token(&self) -> CancellationToken {
         self.token.clone()
@@ -308,6 +369,9 @@ impl QueryGuard<'_> {
 
 impl Drop for QueryGuard<'_> {
     fn drop(&mut self) {
+        self.registry
+            .active_operations
+            .fetch_sub(1, Ordering::AcqRel);
         let mut running = self.registry.lock_running();
         if running.get(&self.key) == Some(&self.token) {
             running.remove(&self.key);
@@ -315,10 +379,8 @@ impl Drop for QueryGuard<'_> {
     }
 }
 
-/// Composite key. Uses U+0001 as the separator because it cannot occur in a
-/// UUID, so a crafted query id can never collide with another connection's.
-fn running_key(connection_id: &str, query_id: &str) -> String {
-    format!("{connection_id}\u{1}{query_id}")
+fn running_key(connection_id: &str, query_id: &str) -> RunningKey {
+    (connection_id.to_owned(), query_id.to_owned())
 }
 
 #[cfg(test)]
@@ -353,36 +415,88 @@ mod tests {
     #[tokio::test]
     async fn submissions_serialize_per_connection_and_cancel_while_queued() {
         let registry = Registry::new();
-        let first = registry
-            .submission("one", CancellationToken::new())
-            .await
-            .unwrap();
-        let _other = registry
-            .submission("two", CancellationToken::new())
-            .await
-            .unwrap();
-        let _managed = tokio::time::timeout(
-            std::time::Duration::from_secs(1),
-            registry.managed_submission("one", CancellationToken::new()),
-        )
-        .await
-        .unwrap()
-        .unwrap();
-        let cancellation = CancellationToken::new();
-        let queued = registry.submission("one", cancellation.clone());
-        tokio::pin!(queued);
+        let operations = Arc::new(SessionOperations::default());
+        let first = registry.register("one", "first", operations.clone());
+        let other = registry.begin_query("two", "other");
+        let queued = registry.register("one", "queued", operations.clone());
+        let editor = first.submission(false).await.unwrap();
+        let _other = other.submission(false).await.unwrap();
+        let _managed = first.submission(true).await.unwrap();
+
+        let pending = queued.submission(false);
+        tokio::pin!(pending);
         assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(20), &mut queued)
+            tokio::time::timeout(std::time::Duration::from_millis(20), &mut pending)
                 .await
                 .is_err()
         );
-        cancellation.cancel();
-        assert!(matches!(queued.await, Err(FaroError::Cancelled)));
-        drop(first);
-        registry
-            .submission("one", CancellationToken::new())
-            .await
-            .unwrap();
+        operations.lifetime.cancel();
+        assert!(matches!(pending.await, Err(FaroError::Cancelled)));
+        assert!(first.token().is_cancelled());
+        assert!(!other.token().is_cancelled());
+        drop(editor);
+    }
+
+    #[tokio::test]
+    async fn replacing_a_connection_retires_its_generation() {
+        let temp = tempfile::tempdir().unwrap();
+        let config = crate::model::ConnectionConfig {
+            id: "c".into(),
+            name: "test".into(),
+            engine: crate::model::Engine::Sqlite,
+            host: String::new(),
+            port: 0,
+            username: String::new(),
+            database: String::new(),
+            file_path: Some(temp.path().join("test.db").to_string_lossy().into_owned()),
+            ssl_mode: crate::model::SslMode::Prefer,
+            color: None,
+            read_only: false,
+        };
+        let registry = Registry::new();
+        for index in 0..2 {
+            let driver = crate::driver::connect(&config, None).await.unwrap();
+            if index == 0 {
+                registry
+                    .insert_configured(
+                        "c".into(),
+                        Arc::from(driver),
+                        false,
+                        "test".into(),
+                        Some(config.clone()),
+                    )
+                    .await;
+                continue;
+            }
+            let generation = registry.session_status("c").await.unwrap().generation;
+            let (_, _, old) = registry.begin_operation("c", "old", true).await.unwrap();
+            let lease = old.submission(false).await.unwrap();
+            registry
+                .insert_configured(
+                    "c".into(),
+                    Arc::from(driver),
+                    true,
+                    "test".into(),
+                    Some(config.clone()),
+                )
+                .await;
+            assert_ne!(
+                generation,
+                registry.session_status("c").await.unwrap().generation
+            );
+            assert!(old.token().is_cancelled());
+            assert!(matches!(
+                registry.begin_operation("c", "write", true).await,
+                Err(FaroError::ReadOnly(_))
+            ));
+            let (_, read_only, current) =
+                registry.begin_operation("c", "new", false).await.unwrap();
+            assert!(read_only);
+            assert!(current.submission(false).await.is_ok());
+            drop(lease);
+            registry.remove("c").await;
+            assert!(current.token().is_cancelled());
+        }
     }
 
     #[tokio::test]

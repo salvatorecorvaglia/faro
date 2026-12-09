@@ -175,6 +175,15 @@ impl ClickHouseDriver {
 
     /// Decode complete lines as chunks arrive. Never retain the whole body.
     async fn fetch(&self, sql: &str, limit: u64) -> Result<ResultSet> {
+        self.fetch_pages(sql, limit, None).await
+    }
+
+    async fn fetch_pages(
+        &self,
+        sql: &str,
+        limit: u64,
+        pages: Option<super::PageSender>,
+    ) -> Result<ResultSet> {
         let started = Instant::now();
         let mut response = self
             .request(&format!(
@@ -187,13 +196,27 @@ impl ClickHouseDriver {
             ));
         }
         let mut decoder = RowDecoder::new(limit);
+        decoder.streaming = pages.is_some();
         while let Some(chunk) = response
             .chunk()
             .await
             .map_err(|e| FaroError::Connection(e.to_string()))?
         {
-            if decoder.feed(&chunk)? {
+            if let Some(sender) = &pages {
+                for part in chunk.split_inclusive(|byte| *byte == b'\n') {
+                    decoder.feed(part)?;
+                    if let Some(page) = decoder.page.take() {
+                        sender.send(page).await.map_err(|_| FaroError::Cancelled)?;
+                    }
+                }
+            } else if decoder.feed(&chunk)? {
                 break;
+            }
+        }
+        if let Some(sender) = &pages {
+            decoder.feed(b"\n")?;
+            if let Some(page) = decoder.page.take() {
+                sender.send(page).await.map_err(|_| FaroError::Cancelled)?;
             }
         }
         decoder.finish(started.elapsed().as_millis() as u64)
@@ -232,6 +255,8 @@ struct RowDecoder {
     limit: u64,
     truncated: bool,
     budget: crate::budget::RowBudget,
+    streaming: bool,
+    page: Option<ResultSet>,
 }
 impl RowDecoder {
     fn new(limit: u64) -> Self {
@@ -243,6 +268,8 @@ impl RowDecoder {
             limit,
             truncated: false,
             budget: Default::default(),
+            streaming: false,
+            page: None,
         }
     }
     fn line(&mut self, line: &[u8]) -> Result<bool> {
@@ -287,6 +314,14 @@ impl RowDecoder {
             .enumerate()
             .map(|(index, column)| decode_value(cells.get(index), &column.type_name))
             .collect::<Vec<_>>();
+        if self.streaming {
+            self.page = super::take_full_page(
+                self.columns.as_ref().unwrap(),
+                &mut self.rows,
+                &mut self.budget,
+                &row,
+            );
+        }
         self.budget.push(&row)?;
         self.rows.push(row);
         Ok(false)
@@ -584,6 +619,19 @@ impl Driver for ClickHouseDriver {
             biased;
             _ = cancel.cancelled() => Err(FaroError::Cancelled),
             res = self.fetch(&paged, limit) => res,
+        }
+    }
+
+    async fn stream_query(
+        &self,
+        sql: &str,
+        cancel: CancellationToken,
+        pages: super::PageSender,
+    ) -> Result<ResultSet> {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(FaroError::Cancelled),
+            result = self.fetch_pages(sql, u64::MAX, Some(pages)) => result,
         }
     }
 

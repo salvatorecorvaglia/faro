@@ -14,6 +14,11 @@ pub trait Dialect: Send + Sync {
     /// Wrap a `SELECT` so it returns at most `limit` rows starting at `offset`.
     fn paginate(&self, sql: &str, limit: u64, offset: u64) -> String;
 
+    /// Page a Faro-generated SELECT whose ORDER BY is already at the top level.
+    fn paginate_generated(&self, sql: &str, limit: u64, offset: u64) -> String {
+        format!("{sql} LIMIT {limit} OFFSET {offset}")
+    }
+
     /// Render a byte string as a literal.
     fn quote_bytes(&self, bytes: &[u8]) -> String;
 

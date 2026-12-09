@@ -51,6 +51,25 @@ pub trait Driver: Send + Sync {
         self.rollback().await
     }
 
+    fn supports_whole_table_export(&self) -> bool {
+        self.dialect().is_sql()
+    }
+
+    fn supports_restore(&self) -> bool {
+        self.dialect().supports_transactions()
+    }
+
+    /// Validate that Faro can roll back managed writes to this target.
+    async fn validate_atomic_write(&self, _table: &TableRef) -> Result<()> {
+        if self.dialect().supports_transactions() {
+            Ok(())
+        } else {
+            Err(crate::error::FaroError::Other(
+                "This engine does not support atomic table writes.".into(),
+            ))
+        }
+    }
+
     /// An operation-scoped view of the isolated managed session.
     async fn managed_session(&self) -> Result<Box<dyn Driver>> {
         Err(crate::error::FaroError::Other(
@@ -130,6 +149,20 @@ pub trait Driver: Send + Sync {
     /// Implementations must honour `cancel` so a runaway query can be aborted
     /// from the UI rather than blocking a pool slot until it finishes.
     async fn query(&self, sql: &str, limit: u64, cancel: CancellationToken) -> Result<ResultSet>;
+
+    /// Deliver bounded pages from one SELECT and return its final page.
+    async fn stream_query(
+        &self,
+        sql: &str,
+        cancel: CancellationToken,
+        _pages: PageSender,
+    ) -> Result<ResultSet> {
+        let result = self.query(sql, MAX_PAGE, cancel).await?;
+        if result.truncated {
+            return Err(crate::budget::exceeded("This single-pass table copy"));
+        }
+        Ok(result)
+    }
 
     /// Run a statement that returns no rows.
     async fn execute(&self, sql: &str, cancel: CancellationToken) -> Result<ExecResult>;
@@ -258,6 +291,26 @@ pub trait Driver: Send + Sync {
 
     /// Close the pool. Called when the user disconnects or quits.
     async fn close(&self);
+}
+
+pub type PageSender = tokio::sync::mpsc::Sender<ResultSet>;
+
+pub(super) fn take_full_page(
+    columns: &[crate::model::ColumnInfo],
+    rows: &mut Vec<Vec<crate::model::Value>>,
+    budget: &mut crate::budget::RowBudget,
+    next: &[crate::model::Value],
+) -> Option<ResultSet> {
+    if rows.is_empty() || (rows.len() < 5_000 && budget.fits(next)) {
+        return None;
+    }
+    budget.clear_rows();
+    Some(ResultSet {
+        columns: columns.to_vec(),
+        rows: std::mem::take(rows),
+        truncated: false,
+        elapsed_ms: 0,
+    })
 }
 
 /// Default page size when the caller does not name one.

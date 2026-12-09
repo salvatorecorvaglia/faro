@@ -1,7 +1,6 @@
 import { useShallow } from 'zustand/react/shallow';
 
 import { IconClose, IconPlus, IconTable } from '@/components/icons';
-import { rowActivation } from '@/components/ui';
 import { useConnections } from '@/state/connections';
 import { useTabs } from '@/state/tabs';
 
@@ -30,10 +29,6 @@ function TabBarItem({ id }: { id: string }) {
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onKeyDown={rowActivation(() => setActive(tab.id)).onKeyDown}
-      onClick={() => setActive(tab.id)}
       onAuxClick={(e) => {
         // Middle-click closes, as in browsers and editors.
         if (e.button === 1) closeTab(tab.id);
@@ -46,19 +41,57 @@ function TabBarItem({ id }: { id: string }) {
       }}
       title={connectionName ? `${tab.title} — ${connectionName}` : tab.title}
     >
-      {tab.kind === 'table' && <IconTable size={11} className="shrink-0 opacity-55" />}
-      {tab.running && (
-        <span
-          className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full"
-          style={{ background: 'var(--accent)' }}
-        />
-      )}
-      <span
-        className="min-w-0 flex-1 truncate text-sm"
-        style={{ color: active ? 'var(--text)' : 'var(--text-muted)' }}
+      <button
+        type="button"
+        id={`tab-control-${id}`}
+        role="tab"
+        aria-selected={active}
+        aria-controls={active ? 'faro-tab-panel' : undefined}
+        tabIndex={active ? 0 : -1}
+        className="flex h-full min-w-0 flex-1 items-center gap-1.5"
+        onClick={() => setActive(tab.id)}
+        onKeyDown={(event) => {
+          const tabs = Array.from(
+            event.currentTarget
+              .closest('[role="tablist"]')
+              ?.querySelectorAll<HTMLButtonElement>('[role="tab"]') ?? [],
+          );
+          const current = tabs.indexOf(event.currentTarget);
+          let next: HTMLButtonElement | undefined;
+          switch (event.key) {
+            case 'ArrowLeft':
+              next = tabs[(current + tabs.length - 1) % tabs.length];
+              break;
+            case 'ArrowRight':
+              next = tabs[(current + 1) % tabs.length];
+              break;
+            case 'Home':
+              next = tabs[0];
+              break;
+            case 'End':
+              next = tabs.at(-1);
+              break;
+            default:
+              return;
+          }
+          event.preventDefault();
+          next?.focus();
+        }}
       >
-        {tab.title}
-      </span>
+        {tab.kind === 'table' && <IconTable size={11} className="shrink-0 opacity-55" />}
+        {tab.running && (
+          <span
+            className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full"
+            style={{ background: 'var(--accent)' }}
+          />
+        )}
+        <span
+          className="min-w-0 flex-1 truncate text-sm"
+          style={{ color: active ? 'var(--text)' : 'var(--text-muted)' }}
+        >
+          {tab.title}
+        </span>
+      </button>
       <button
         type="button"
         className="shrink-0 rounded p-0.5 opacity-0 transition-opacity group-hover:opacity-60 group-focus-within:opacity-60 focus-visible:opacity-100 hover:!opacity-100"
@@ -92,9 +125,11 @@ export function TabBar() {
       style={{ borderColor: 'var(--border)', background: 'var(--bg-subtle)' }}
     >
       <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
-        {tabIds.map((id) => (
-          <TabBarItem key={id} id={id} />
-        ))}
+        <div role="tablist" aria-label="Workspace tabs" className="flex items-stretch">
+          {tabIds.map((id) => (
+            <TabBarItem key={id} id={id} />
+          ))}
+        </div>
 
         <button
           type="button"

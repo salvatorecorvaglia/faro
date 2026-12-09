@@ -300,6 +300,44 @@ async fn a_paged_export_is_a_partition_of_the_table_not_a_resample() {
 }
 
 #[tokio::test]
+async fn keyless_export_keeps_duplicates_and_exceeds_the_display_cap() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("keyless.db");
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE keyless (label TEXT, item INTEGER);
+         WITH RECURSIVE seq(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM seq WHERE n < 105000)
+         INSERT INTO keyless SELECT 'same', n % 7 FROM seq;",
+        )
+        .unwrap();
+    let fixture = Fixture { db, files: vec![] };
+    let driver = open(&fixture).await;
+    let path = dir.path().join("keyless.csv");
+    let rows = export::export_table_streaming(
+        &*driver,
+        &table("keyless"),
+        &path,
+        &opts(ExportFormat::Csv, "keyless"),
+        Some(driver.dialect()),
+        CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(rows, 105_001);
+    let mut counts = [0; 7];
+    for row in csv::Reader::from_path(path).unwrap().records() {
+        let row = row.unwrap();
+        assert_eq!(&row[0], "same");
+        counts[row[1].parse::<usize>().unwrap()] += 1;
+    }
+    assert_eq!(
+        counts,
+        [15_001, 15_000, 15_000, 15_000, 15_000, 15_000, 15_000]
+    );
+}
+
+#[tokio::test]
 async fn a_streamed_export_is_a_partition_of_the_table_too() {
     // Same property as `a_paged_export_is_a_partition_of_the_table_not_a_resample`,
     // checked against the file `export_table_streaming` writes directly —

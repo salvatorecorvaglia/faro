@@ -3,6 +3,7 @@
 pub mod backup;
 pub mod export;
 pub mod import;
+mod sql_file;
 mod writer;
 
 pub use backup::{BackupOptions, BackupResult, RestoreOptions, RestoreResult};

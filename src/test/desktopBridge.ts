@@ -40,7 +40,23 @@ export async function start() {
     'smoke-backup',
   );
   if (!backup.consistentSnapshot) throw new Error('Native backup did not use a snapshot');
+  const cursorScript = "SELECT 'é';\nSELECT 2;";
+  const cursorStatement = await ipc.statementAtCursor(
+    config.id,
+    cursorScript,
+    cursorScript.indexOf('2'),
+  );
+  if (cursorStatement !== 'SELECT 2')
+    throw new Error('Native cursor did not resolve one statement');
+  const status = (await ipc.listConnectionStatus()).find((item) => item.id === config.id);
+  if (!status?.capabilities?.restore || !status.capabilities.wholeTableExport) {
+    throw new Error('Native SQLite transfer capabilities are missing');
+  }
   async function beginOperation(kind: 'import' | 'restore') {
+    const prepared = kind === 'restore' ? await ipc.inspectBackup(paths.sql, config.id) : null;
+    if (kind === 'restore' && !prepared?.preparationId) {
+      throw new Error('Native restore preview did not prepare a dump');
+    }
     await ipc.runQuery(config.id, 'BEGIN IMMEDIATE', `lock-${kind}`, 100);
     const queryId = `smoke-${kind}`;
     let settled = false;
@@ -61,7 +77,13 @@ export async function start() {
             },
             queryId,
           )
-        : ipc.restoreDatabase(config.id, paths.sql, { stopOnError: true }, queryId)
+        : ipc.restoreDatabase(
+            config.id,
+            paths.sql,
+            { stopOnError: true },
+            queryId,
+            prepared?.preparationId,
+          )
     ).then(
       () => {
         settled = true;

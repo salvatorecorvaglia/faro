@@ -113,7 +113,15 @@ export const browseTable = (
   table: TableRef,
   options: BrowseOptions,
   queryId: string,
-) => invoke<ResultSet>('browse_table', { connectionId, table, options, queryId });
+  generation?: string,
+) =>
+  invoke<ResultSet>('browse_table', {
+    connectionId,
+    table,
+    options,
+    queryId,
+    ...(generation ? { generation } : {}),
+  });
 
 // -- Editing ---------------------------------------------------------------
 
@@ -122,8 +130,18 @@ export const previewChanges = (connectionId: string, table: TableRef, changes: P
   invoke<GuardedStatement[]>('preview_changes', { connectionId, table, changes });
 
 /** Apply staged changes atomically. All of them commit, or none do. */
-export const applyChanges = (connectionId: string, table: TableRef, changes: PendingChange[]) =>
-  invoke<ApplyResult>('apply_changes', { connectionId, table, changes });
+export const applyChanges = (
+  connectionId: string,
+  table: TableRef,
+  changes: PendingChange[],
+  generation?: string,
+) =>
+  invoke<ApplyResult>('apply_changes', {
+    connectionId,
+    table,
+    changes,
+    ...(generation ? { generation } : {}),
+  });
 
 // -- Import and export -----------------------------------------------------
 
@@ -204,20 +222,41 @@ export const restoreDatabase = (
   path: string,
   options: RestoreOptions,
   queryId: string,
-) => invoke<RestoreResult>('restore_database', { connectionId, path, options, queryId });
+  preparationId?: string,
+) =>
+  invoke<RestoreResult>('restore_database', {
+    connectionId,
+    path,
+    options,
+    queryId,
+    ...(preparationId ? { preparationId } : {}),
+  });
 
-export const inspectBackup = (path: string) => invoke<BackupFileInfo>('inspect_backup', { path });
+export const inspectBackup = (path: string, connectionId?: string) =>
+  invoke<BackupFileInfo>('inspect_backup', { path, connectionId });
 
 // -- Queries ---------------------------------------------------------------
 
-export const runQuery = (connectionId: string, sqlText: string, queryId: string, limit?: number) =>
-  invoke<RunResult>('run_query', { connectionId, sqlText, queryId, limit });
+export const runQuery = (
+  connectionId: string,
+  sqlText: string,
+  queryId: string,
+  limit?: number,
+  recordInHistory?: boolean,
+) =>
+  invoke<RunResult>('run_query', {
+    connectionId,
+    sqlText,
+    queryId,
+    limit,
+    ...(recordInHistory === undefined ? {} : { recordInHistory }),
+  });
 
 export const cancelQuery = (connectionId: string, queryId: string) =>
   invoke<boolean>('cancel_query', { connectionId, queryId });
 
-export const statementAtCursor = (sqlText: string, offset: number) =>
-  invoke<string | null>('statement_at_cursor', { sqlText, offset });
+export const statementAtCursor = (connectionId: string, sqlText: string, offset: number) =>
+  invoke<string | null>('statement_at_cursor', { connectionId, sqlText, offset });
 
 /** How many statements a script holds and how many of them write. */
 export const scriptSummary = (connectionId: string | null, sqlText: string) =>

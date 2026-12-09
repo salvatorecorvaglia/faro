@@ -73,9 +73,13 @@ pub async fn browse_table(
     table: TableRef,
     options: BrowseOptions,
     query_id: String,
+    generation: Option<uuid::Uuid>,
 ) -> Result<std::sync::Arc<ResultSet>> {
-    let driver = state.registry.get(&connection_id).await?;
-    let query = state.registry.begin_query(&connection_id, &query_id);
+    let (driver, _, query) = state
+        .registry
+        .begin_operation(&connection_id, &query_id, false)
+        .await?;
+    query.require_generation(generation)?;
     let page = std::sync::Arc::new(driver.browse(&table, &options, query.token()).await?);
     drop(query);
     // Kept so "export this page" reads it from here; see `results`.

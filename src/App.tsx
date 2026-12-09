@@ -40,15 +40,22 @@ function ActiveTab() {
 
   if (active) {
     return (
-      <LoadBoundary key={active.id}>
-        <Suspense fallback={<EmptyState title="Loading tab…" />}>
-          {active.kind === 'query' ? (
-            <QueryTab key={active.id} tab={active} />
-          ) : (
-            <TableTab key={active.id} tab={active} />
-          )}
-        </Suspense>
-      </LoadBoundary>
+      <div
+        id="faro-tab-panel"
+        role="tabpanel"
+        aria-labelledby={`tab-control-${active.id}`}
+        className="h-full"
+      >
+        <LoadBoundary key={active.id}>
+          <Suspense fallback={<EmptyState title="Loading tab…" />}>
+            {active.kind === 'query' ? (
+              <QueryTab key={active.id} tab={active} />
+            ) : (
+              <TableTab key={active.id} tab={active} />
+            )}
+          </Suspense>
+        </LoadBoundary>
+      </div>
     );
   }
 

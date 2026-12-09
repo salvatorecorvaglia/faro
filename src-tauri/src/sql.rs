@@ -155,15 +155,30 @@ pub fn split_statements(script: &str) -> Vec<String> {
 /// [`LexRules::PERMISSIVE`].
 pub fn split_statements_with(script: &str, rules: LexRules) -> Vec<String> {
     let mut out = Vec::new();
-    let mut current = String::new();
-    let mut chars = script.chars().peekable();
+    let tail = visit_terminated_statements(script, rules, |statement, _| {
+        if !statement.trim().is_empty() {
+            out.push(statement.trim().to_owned());
+        }
+    })
+    .trim();
+    if !tail.is_empty() {
+        out.push(tail.to_owned());
+    }
+    out
+}
 
-    while let Some(c) = chars.next() {
+pub(crate) fn visit_terminated_statements<'a>(
+    script: &'a str,
+    rules: LexRules,
+    mut visit: impl FnMut(&'a str, usize),
+) -> &'a str {
+    let mut start = 0;
+    let mut chars = script.char_indices().peekable();
+
+    while let Some((index, c)) = chars.next() {
         // Line comment: consume to end of line.
-        if c == '-' && chars.peek() == Some(&'-') {
-            current.push(c);
-            for n in chars.by_ref() {
-                current.push(n);
+        if c == '-' && chars.peek().map(|&(_, c)| c) == Some('-') {
+            for (_, n) in chars.by_ref() {
                 if n == '\n' {
                     break;
                 }
@@ -172,12 +187,10 @@ pub fn split_statements_with(script: &str, rules: LexRules) -> Vec<String> {
         }
 
         // Block comment: consume to the closing */.
-        if c == '/' && chars.peek() == Some(&'*') {
-            current.push(c);
-            current.push(chars.next().unwrap_or('*'));
+        if c == '/' && chars.peek().map(|&(_, c)| c) == Some('*') {
+            chars.next();
             let mut prev = '\0';
-            for n in chars.by_ref() {
-                current.push(n);
+            for (_, n) in chars.by_ref() {
                 if prev == '*' && n == '/' {
                     break;
                 }
@@ -188,39 +201,46 @@ pub fn split_statements_with(script: &str, rules: LexRules) -> Vec<String> {
 
         // Quoted regions, delimited the way this engine delimits them.
         if let Some((close, backslash)) = rules.opens(c) {
-            current.push(c);
-            consume_quoted(&mut chars, close, backslash, Some(&mut current));
+            while let Some((_, next)) = chars.next() {
+                if next == '\\' && backslash {
+                    chars.next();
+                } else if next == close {
+                    if chars
+                        .peek()
+                        .is_some_and(|&(_, following)| following == close)
+                    {
+                        chars.next();
+                    } else {
+                        break;
+                    }
+                }
+            }
             continue;
         }
 
         // Postgres dollar quoting: $$ ... $$ or $tag$ ... $tag$. Function
         // bodies routinely contain semicolons, so this must be respected.
         if c == '$' {
-            match read_dollar_tag(&mut chars) {
-                Some(tag) => {
-                    current.push_str(&tag);
-                    consume_until_tag(&mut chars, &tag, &mut current);
+            let mut probe = script[index + 1..].chars().peekable();
+            if let Some(tag) = read_dollar_tag(&mut probe) {
+                let body = index + tag.len();
+                let end = script[body..]
+                    .find(&tag)
+                    .map_or(script.len(), |relative| body + relative + tag.len());
+                while chars.peek().is_some_and(|&(offset, _)| offset < end) {
+                    chars.next();
                 }
-                None => current.push(c),
             }
             continue;
         }
 
         if c == ';' {
-            if !current.trim().is_empty() {
-                out.push(current.trim().to_string());
-            }
-            current.clear();
-            continue;
+            let end = index + 1;
+            visit(&script[start..end - 1], end);
+            start = end;
         }
-
-        current.push(c);
     }
-
-    if !current.trim().is_empty() {
-        out.push(current.trim().to_string());
-    }
-    out
+    &script[start..]
 }
 
 /// Read a `$tag$` opener starting just after the first `$`. Returns the full
@@ -331,38 +351,53 @@ pub fn executable_statements(script: &str, rules: LexRules) -> Vec<String> {
 /// pure ASCII. One accented character or emoji earlier in the script shifts
 /// them apart, and the cursor then resolves to the wrong statement — which for
 /// a script mixing `SELECT` and `DELETE` means running the wrong one.
+#[cfg(test)]
 pub fn statement_at(script: &str, offset_utf16: usize) -> Option<String> {
+    statement_at_with(script, offset_utf16, LexRules::PERMISSIVE)
+}
+
+pub fn statement_at_with(script: &str, offset_utf16: usize, rules: LexRules) -> Option<String> {
     let offset = utf16_to_byte_offset(script, offset_utf16);
     // Whether the cursor is still on the line where `end` sits.
     let same_line = |end: usize| !script[end..offset].contains('\n');
 
-    let mut cursor = 0usize;
-    let mut previous: Option<(String, usize)> = None;
-    for stmt in executable_statements(script, LexRules::PERMISSIVE) {
-        // Locate this statement in the original text to map cursor positions.
-        let start = script[cursor..].find(&stmt)? + cursor;
-        let end = start + stmt.len();
-        // Where its SQL begins. Splitting attaches a comment to the statement
-        // that follows it, so `SELECT 1; -- note` puts the note at the head of
-        // the *next* statement's text even though it sits on this one's line.
-        let code_start = start + leading_trivia_len(&stmt);
-        // `<= end` so a cursor resting just past the last character still counts.
-        if offset <= end {
-            if let Some((prev, prev_end)) = previous {
-                if offset < code_start && same_line(prev_end) {
-                    return Some(prev);
-                }
-            }
-            return Some(stmt);
+    let mut start = 0;
+    let mut current = None;
+    let mut previous = None;
+    let mut consider = |fragment: &str, fragment_start: usize| {
+        if current.is_some() {
+            return;
         }
-        cursor = end;
-        previous = Some((stmt, end));
-    }
-
-    // Past the last statement: still its statement while on its line.
-    previous
-        .filter(|(_, end)| same_line(*end))
-        .map(|(stmt, _)| stmt)
+        let trimmed_start = fragment.trim_start();
+        let statement = trimmed_start.trim_end();
+        if is_comment_only(statement) {
+            return;
+        }
+        let start = fragment_start + fragment.len() - trimmed_start.len();
+        let end = start + statement.len();
+        let span = start..end;
+        if offset <= end {
+            let code_start = start + leading_trivia_len(statement);
+            current = if offset < code_start {
+                previous
+                    .take()
+                    .filter(|prior: &std::ops::Range<usize>| same_line(prior.end))
+                    .or(Some(span))
+            } else {
+                Some(span)
+            };
+        } else {
+            previous = Some(span);
+        }
+    };
+    let tail = visit_terminated_statements(script, rules, |fragment, end| {
+        consider(fragment, start);
+        start = end;
+    });
+    consider(tail, start);
+    current
+        .or_else(|| previous.filter(|prior| same_line(prior.end)))
+        .map(|span| script[span].to_owned())
 }
 
 /// Convert a UTF-16 code unit index into a UTF-8 byte index.
@@ -414,7 +449,7 @@ pub fn leading_word(sql: &str) -> Option<String> {
 }
 
 /// [`bare_words_with`], stopping once `max` words have been collected.
-fn bare_words_up_to(
+pub(crate) fn bare_words_up_to(
     sql: &str,
     rules: LexRules,
     max: usize,

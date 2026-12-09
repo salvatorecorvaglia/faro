@@ -78,10 +78,17 @@ impl Cached {
     }
 }
 
+struct CacheEntry {
+    id: String,
+    result: Cached,
+    rows: usize,
+    bytes: usize,
+}
+
 #[derive(Default)]
 pub struct ResultCache {
     /// Oldest first.
-    entries: Mutex<VecDeque<(String, Cached)>>,
+    entries: Mutex<VecDeque<CacheEntry>>,
 }
 
 impl ResultCache {
@@ -95,24 +102,30 @@ impl ResultCache {
     }
 
     fn insert_with_limit(&self, query_id: String, result: Cached, max_bytes: usize) {
+        let entry = CacheEntry {
+            id: query_id,
+            rows: result.rows(),
+            bytes: result.bytes(),
+            result,
+        };
         let mut entries = self.lock();
-        entries.retain(|(id, _)| id != &query_id);
-        if result.bytes() > max_bytes || result.rows() > MAX_ROWS {
+        entries.retain(|cached| cached.id != entry.id);
+        if entry.bytes > max_bytes || entry.rows > MAX_ROWS {
             return;
         }
-        entries.push_back((query_id, result));
-        let mut rows: usize = entries.iter().map(|(_, c)| c.rows()).sum();
-        let mut bytes: usize = entries.iter().map(|(_, result)| result.bytes()).sum();
+        entries.push_back(entry);
+        let mut rows: usize = entries.iter().map(|entry| entry.rows).sum();
+        let mut bytes: usize = entries.iter().map(|entry| entry.bytes).sum();
         while entries.len() > MAX_ENTRIES || rows > MAX_ROWS || bytes > max_bytes {
-            if let Some((_, evicted)) = entries.pop_front() {
-                rows -= evicted.rows();
-                bytes -= evicted.bytes();
+            if let Some(evicted) = entries.pop_front() {
+                rows -= evicted.rows;
+                bytes -= evicted.bytes;
             }
         }
     }
 
     pub fn remove(&self, query_id: &str) {
-        self.lock().retain(|(id, _)| id != query_id);
+        self.lock().retain(|entry| entry.id != query_id);
     }
 
     /// The result kept under `query_id`, if it is still held.
@@ -122,12 +135,12 @@ impl ResultCache {
     pub fn get(&self, query_id: &str) -> Option<Cached> {
         self.lock()
             .iter()
-            .find(|(id, _)| id == query_id)
-            .map(|(_, cached)| cached.clone())
+            .find(|entry| entry.id == query_id)
+            .map(|entry| entry.result.clone())
     }
 
     /// Recovering from poisoning: the deque is never left half-updated.
-    fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<(String, Cached)>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, VecDeque<CacheEntry>> {
         self.entries.lock().unwrap_or_else(|e| e.into_inner())
     }
 }

@@ -35,18 +35,20 @@ pub async fn apply_changes(
     connection_id: String,
     table: TableRef,
     changes: Vec<PendingChange>,
+    generation: Option<uuid::Uuid>,
 ) -> Result<ApplyResult> {
-    let driver = state.registry.get_writable(&connection_id).await?;
     let query_id = uuid::Uuid::new_v4().to_string();
-    let query = state.registry.begin_query(&connection_id, &query_id);
+    let (driver, _, query) = state
+        .registry
+        .begin_operation(&connection_id, &query_id, true)
+        .await?;
+    query.require_generation(generation)?;
     let detail = driver.describe_table(&table).await?;
     dml::validate_snapshots(&detail, &changes)?;
     let statements = dml::build_statements(&table, &detail, &changes, driver.dialect())?;
 
-    let _operation = state
-        .registry
-        .managed_submission(&connection_id, query.token())
-        .await?;
+    let _operation = query.submission(true).await?;
+    driver.validate_atomic_write(&table).await?;
     let rows_affected = driver
         .apply_transaction_cancelled(&statements, query.token())
         .await?;

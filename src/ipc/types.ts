@@ -46,6 +46,13 @@ export interface ConnectionStatus extends ConnectionConfig {
   hasPassword: boolean;
   activeConfig?: ConnectionConfig | null;
   reconnectRequired?: boolean;
+  generation?: string | null;
+  capabilities?: {
+    pageExport: boolean;
+    wholeTableExport: boolean;
+    restore: boolean;
+    managedWrites: boolean;
+  } | null;
 }
 
 export interface EngineInfo {
@@ -333,6 +340,7 @@ export interface RestoreResult {
 }
 
 export interface BackupFileInfo {
+  preparationId?: string;
   statements: number;
   bytes: number;
   hasSchema: boolean;

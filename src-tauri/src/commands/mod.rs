@@ -28,6 +28,7 @@ use crate::store::Store;
 /// Shared application state, injected by Tauri into every command.
 pub struct AppState {
     pub store: Store,
+    pub(crate) prepared_restore: std::sync::Mutex<Option<backup::PreparedRestore>>,
     pub registry: Registry,
     /// Recent results, for exporting by id; see `results`.
     pub results: ResultCache,

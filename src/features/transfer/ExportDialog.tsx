@@ -49,7 +49,8 @@ export function ExportDialog({
   const [includeHeader, setIncludeHeader] = useState(true);
   const [sanitizeFormulas, setSanitizeFormulas] = useState(true);
   const [wholeTable, setWholeTable] = useState(!!table);
-  const { busy, error, done, reset, run } = useAsyncAction();
+  const [queryId, setQueryId] = useState<string | null>(null);
+  const { busy, error, done, reset, run, setError } = useAsyncAction();
 
   const canExportTable = !!table && !!connectionId;
   const truncated = result?.truncated ?? false;
@@ -75,10 +76,12 @@ export function ExportDialog({
       if (!(wholeTable && canExportTable) && !source) {
         throw new Error('Run the query again to export its results.');
       }
-      const outcome =
-        wholeTable && canExportTable
-          ? await ipc.exportTable(connectionId!, table!, path, options, `exp-${++exportCounter}`)
-          : await ipc.exportCached(source!.queryId, source!.statement, path, options);
+      const operationId = wholeTable && canExportTable ? `exp-${++exportCounter}` : null;
+      setQueryId(operationId);
+      const outcome = await (operationId
+        ? ipc.exportTable(connectionId!, table!, path, options, operationId)
+        : ipc.exportCached(source!.queryId, source!.statement, path, options)
+      ).finally(() => setQueryId(null));
 
       return `Wrote ${outcome.rows.toLocaleString()} rows to ${outcome.path}`;
     });
@@ -172,6 +175,19 @@ export function ExportDialog({
           </label>
         )}
 
+        {busy && queryId && connectionId && (
+          <button
+            className="btn btn-outline self-start"
+            type="button"
+            onClick={() => {
+              void ipc.cancelQuery(connectionId, queryId).catch((failure) => {
+                setError(ipc.errorMessage(failure));
+              });
+            }}
+          >
+            Cancel export
+          </button>
+        )}
         {error && <ErrorBanner message={error} onDismiss={reset} />}
         {done && <p className="break-all text-xs text-success">{done}</p>}
 
@@ -182,7 +198,7 @@ export function ExportDialog({
           <button
             className="btn btn-primary"
             onClick={onExport}
-            disabled={busy || (!result && !wholeTable)}
+            disabled={busy || (!result && !(wholeTable && canExportTable))}
             type="button"
           >
             {busy && <Spinner size={11} />}

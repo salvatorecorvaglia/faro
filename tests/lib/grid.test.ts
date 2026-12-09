@@ -26,6 +26,15 @@ describe('compareValues', () => {
     expect(compareValues(int(100), int(20))).toBeGreaterThan(0);
   });
 
+  it('preserves adjacent large integers and decimal precision', () => {
+    const decimal: Value = { kind: 'decimal', value: '9007199254740993' };
+    expect(compareValues(decimal, { kind: 'decimal', value: '9007199254740992' })).toBeGreaterThan(
+      0,
+    );
+    expect(matchesFilter(decimal, 'greaterThan', '9007199254740992')).toBe(true);
+    expect(compareValues({ kind: 'decimal', value: '-1.00001' }, int(-1))).toBeLessThan(0);
+  });
+
   it('sorts NULL last in both directions', () => {
     // Ascending puts NULL at the end...
     expect(compareValues(nul, int(1))).toBeGreaterThan(0);

@@ -67,6 +67,10 @@ impl Dialect for SqlServerDialect {
     /// applied by stopping the result stream instead, which works for every
     /// statement no matter how it is written. With an offset, `OFFSET ... FETCH`
     /// is *appended* rather than wrapped, which is the natural T-SQL form.
+    fn paginate_generated(&self, sql: &str, limit: u64, offset: u64) -> String {
+        self.paginate(sql, limit, offset)
+    }
+
     fn paginate(&self, sql: &str, limit: u64, offset: u64) -> String {
         let trimmed = sql.trim().trim_end_matches(';');
         if offset == 0 {
@@ -219,6 +223,15 @@ impl SqlServerDriver {
     /// "appears to be fine" is not the same as verified, and a desynchronized
     /// connection would show up as one query returning another's rows.
     async fn fetch(pool: &Pool<ConnectionManager>, sql: &str, limit: u64) -> Result<ResultSet> {
+        Self::fetch_pages(pool, sql, limit, None).await
+    }
+
+    async fn fetch_pages(
+        pool: &Pool<ConnectionManager>,
+        sql: &str,
+        limit: u64,
+        pages: Option<super::PageSender>,
+    ) -> Result<ResultSet> {
         use futures::TryStreamExt;
 
         let started = Instant::now();
@@ -279,6 +292,11 @@ impl SqlServerDriver {
                 break;
             }
             let row: Vec<Value> = row.cells().map(|(_, cell)| decode_value(cell)).collect();
+            if let Some(sender) = &pages {
+                if let Some(page) = super::take_full_page(&columns, &mut data, &mut budget, &row) {
+                    sender.send(page).await.map_err(|_| FaroError::Cancelled)?;
+                }
+            }
             budget.push(&row)?;
             data.push(row);
         }
@@ -699,6 +717,15 @@ impl Driver for SqlServerDriver {
             _ = cancel.cancelled() => Err(FaroError::Cancelled),
             res = Self::fetch(&self.pool, &paged, limit) => res,
         }
+    }
+
+    async fn stream_query(
+        &self,
+        sql: &str,
+        cancel: CancellationToken,
+        pages: super::PageSender,
+    ) -> Result<ResultSet> {
+        tokio::select! { biased; _ = cancel.cancelled() => Err(FaroError::Cancelled), result = Self::fetch_pages(&self.pool, sql, u64::MAX, Some(pages)) => result }
     }
 
     async fn execute(&self, sql: &str, cancel: CancellationToken) -> Result<ExecResult> {

@@ -81,14 +81,20 @@ pub async fn export_table(
     mut options: ExportOptions,
     query_id: String,
 ) -> Result<TransferResult> {
-    let driver = state.registry.get(&connection_id).await?;
-
     if options.table_name.is_none() {
         options.table_name = Some(table.name.clone());
     }
 
     let target = PathBuf::from(&path);
-    let query = state.registry.begin_query(&connection_id, &query_id);
+    let (driver, _, query) = state
+        .registry
+        .begin_operation(&connection_id, &query_id, false)
+        .await?;
+    if !driver.supports_whole_table_export() {
+        return Err(FaroError::Other(
+            "Whole-collection export is unavailable. Export the displayed page instead.".into(),
+        ));
+    }
 
     let outcome = match options.format {
         ExportFormat::Csv | ExportFormat::Tsv | ExportFormat::Sql | ExportFormat::Json => {
@@ -115,8 +121,15 @@ pub async fn export_table(
                 Ok(result) => {
                     let driver = driver.clone();
                     let options = options.clone();
+                    let cancel = query.token();
                     tokio::task::spawn_blocking(move || {
-                        export::write_file(&target, &result, &options, Some(driver.dialect()))
+                        export::write_file_cancelled(
+                            &target,
+                            &result,
+                            &options,
+                            Some(driver.dialect()),
+                            Some(&cancel),
+                        )
                     })
                     .await
                     .map_err(|e| FaroError::Io(format!("could not write the file: {e}")))?
@@ -171,8 +184,10 @@ pub async fn import_file(
     options: ImportOptions,
     query_id: String,
 ) -> Result<TransferResult> {
-    let driver = state.registry.get_writable(&connection_id).await?;
-    let query = state.registry.begin_query(&connection_id, &query_id);
+    let (driver, _, query) = state
+        .registry
+        .begin_operation(&connection_id, &query_id, true)
+        .await?;
     let detail = driver.describe_table(&table).await?;
     let dialect = driver.dialect();
 
@@ -226,10 +241,7 @@ pub async fn import_file(
         .collect();
 
     let cancel = query.token();
-    let _operation = state
-        .registry
-        .managed_submission(&connection_id, cancel.clone())
-        .await?;
+    let _operation = query.submission(true).await?;
 
     // Parse on a blocking thread and apply on this one, joined by a short
     // channel.
@@ -242,6 +254,7 @@ pub async fn import_file(
     // batches in flight the reader stops as soon as the applier falls behind,
     // so peak memory is a batch rather than the file, and the whole thing is
     // still one transaction.
+    driver.validate_atomic_write(&table).await?;
     let (tx, rx) = tokio::sync::mpsc::channel::<ApplyChunk>(2);
 
     let driver_for_build = driver.clone();
@@ -324,6 +337,7 @@ pub async fn import_file(
 
     // Deregister before reporting, so a failed import does not leave the
     // connection looking busy.
+    drop(_operation);
     drop(query);
 
     let row_count = match parsed {

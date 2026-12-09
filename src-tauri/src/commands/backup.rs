@@ -29,14 +29,13 @@ pub async fn backup_database(
     query_id: String,
     allow_best_effort: Option<bool>,
 ) -> Result<BackupResult> {
-    let driver = state.registry.get(&connection_id).await?;
     let target = PathBuf::from(&path);
-    let query = state.registry.begin_query(&connection_id, &query_id);
-
-    let _operation = state
+    let (driver, _, query) = state
         .registry
-        .managed_submission(&connection_id, query.token())
+        .begin_operation(&connection_id, &query_id, false)
         .await?;
+
+    let _operation = query.submission(true).await?;
     let snapshot = driver.snapshot_session().await?;
     let consistent = snapshot.is_some();
     if !consistent && !allow_best_effort.unwrap_or(false) {
@@ -88,72 +87,118 @@ pub async fn restore_database(
     path: String,
     options: RestoreOptions,
     query_id: String,
+    preparation_id: Option<String>,
 ) -> Result<RestoreResult> {
-    let driver = state.registry.get_writable(&connection_id).await?;
-    let query = state.registry.begin_query(&connection_id, &query_id);
-    // Read on a blocking thread: a dump is arbitrarily large and this is a
-    // synchronous whole-file read that was stalling an async runtime worker.
-    let script = read_to_string_blocking(path.clone()).await?;
-
-    let _operation = state
+    let (driver, _, query) = state
         .registry
-        .managed_submission(&connection_id, query.token())
+        .begin_operation(&connection_id, &query_id, true)
         .await?;
+    if !driver.supports_restore() {
+        return Err(crate::error::FaroError::Other(
+            "Restore is unavailable for this engine.".into(),
+        ));
+    }
+    let prepared = if let Some(preparation_id) = preparation_id {
+        let mut slot = state
+            .prepared_restore
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if !slot.as_ref().is_some_and(|entry| {
+            entry.id == preparation_id
+                && entry.connection_id.as_deref() == Some(&connection_id)
+                && entry.path == path
+                && entry
+                    .driver
+                    .as_ref()
+                    .and_then(std::sync::Weak::upgrade)
+                    .is_some_and(|inspected| std::sync::Arc::ptr_eq(&inspected, &driver))
+        }) {
+            return Err(crate::error::FaroError::Other(
+                "Select the dump again before restoring.".into(),
+            ));
+        }
+        slot.take().expect("checked prepared dump").dump
+    } else {
+        backup::prepare_dump(
+            PathBuf::from(&path),
+            driver.dialect().lex_rules(),
+            query.token(),
+        )
+        .await?
+    };
+
+    let _operation = query.submission(true).await?;
     let driver = driver.managed_session().await?;
-    backup::restore(&*driver, &script, &options, query.token(), |done, total| {
-        let _ = app.emit(
+    backup::restore_file(
+        &*driver,
+        prepared,
+        &options,
+        query.token(),
+        |done, total| {
+            let _ = app.emit(
             RESTORE_PROGRESS,
             serde_json::json!({ "queryId": query_id, "progress": RestoreProgress { done, total } }),
         );
-    })
+        },
+    )
     .await
 }
 
-/// Read a whole file without blocking the async runtime.
-///
-/// `tokio::fs` is not available — the runtime is built without the `fs`
-/// feature — so the synchronous read is handed to the blocking pool, which is
-/// what `tokio::fs` would do underneath anyway.
-async fn read_to_string_blocking(path: String) -> Result<String> {
-    tokio::task::spawn_blocking(move || {
-        let bytes = crate::budget::read_materialized(std::path::Path::new(&path))?;
-        String::from_utf8(bytes).map_err(|e| crate::error::FaroError::Io(e.to_string()))
-    })
-    .await
-    .map_err(|e| crate::error::FaroError::Io(format!("could not read the file: {e}")))?
+pub(crate) struct PreparedRestore {
+    id: String,
+    connection_id: Option<String>,
+    path: String,
+    driver: Option<std::sync::Weak<dyn crate::driver::Driver>>,
+    dump: backup::PreparedDump,
 }
 
-/// Statement count for a dump file, so the UI can warn before running it.
-///
-/// Async so the read lands on the blocking pool. As a synchronous command it
-/// ran on the IPC thread and froze the window for as long as reading the dump
-/// took, which for a large backup is exactly when the user is watching.
+/// Prepare a private snapshot so the confirmation and restore use the same bytes.
 #[tauri::command]
-pub async fn inspect_backup(path: String) -> Result<BackupFileInfo> {
-    let script = read_to_string_blocking(path).await?;
-    let statements = crate::sql::split_statements(&script);
-
-    Ok(BackupFileInfo {
-        statements: statements.len(),
-        bytes: script.len() as u64,
-        // Counted rather than parsed: a `CREATE TABLE` present means the dump
-        // carries schema, which decides whether the target must be empty.
-        has_schema: statements.iter().any(|s| {
-            s.trim_start()
-                .to_ascii_uppercase()
-                .starts_with("CREATE TABLE")
-        }),
-        first_lines: script
-            .lines()
-            .take(6)
-            .map(|line| line.chars().take(512).collect())
-            .collect(),
-    })
+pub async fn inspect_backup(
+    state: State<'_, AppState>,
+    path: String,
+    connection_id: Option<String>,
+) -> Result<BackupFileInfo> {
+    let driver = match connection_id.as_deref() {
+        Some(id) => Some(state.registry.get(id).await?),
+        None => None,
+    };
+    let rules = driver
+        .as_ref()
+        .map_or(crate::sql::LexRules::PERMISSIVE, |driver| {
+            driver.dialect().lex_rules()
+        });
+    let dump = backup::prepare_dump(
+        PathBuf::from(&path),
+        rules,
+        tokio_util::sync::CancellationToken::new(),
+    )
+    .await?;
+    let id = uuid::Uuid::new_v4().to_string();
+    let info = BackupFileInfo {
+        preparation_id: id.clone(),
+        statements: dump.total,
+        bytes: dump.bytes,
+        has_schema: dump.has_schema,
+        first_lines: dump.first_lines.clone(),
+    };
+    *state
+        .prepared_restore
+        .lock()
+        .unwrap_or_else(|error| error.into_inner()) = Some(PreparedRestore {
+        id,
+        connection_id,
+        path,
+        driver: driver.as_ref().map(std::sync::Arc::downgrade),
+        dump,
+    });
+    Ok(info)
 }
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupFileInfo {
+    pub preparation_id: String,
     pub statements: usize,
     pub bytes: u64,
     pub has_schema: bool,

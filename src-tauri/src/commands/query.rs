@@ -42,11 +42,15 @@ pub async fn run_query(
     sql_text: String,
     query_id: String,
     limit: Option<u64>,
+    record_in_history: Option<bool>,
 ) -> Result<std::sync::Arc<RunResult>> {
     if sql_text.len() > 8 * 1024 * 1024 {
         return Err(crate::budget::exceeded("This editor submission"));
     }
-    let (driver, read_only) = state.registry.session(&connection_id).await?;
+    let (driver, read_only, query) = state
+        .registry
+        .begin_operation(&connection_id, &query_id, false)
+        .await?;
     // Clamped, not trusted: the limit comes from the frontend and feeds both
     // the row cap and the `limit + 1` truncation probe.
     let limit = crate::driver::clamp_limit(limit);
@@ -87,11 +91,7 @@ pub async fn run_query(
         }
     }
 
-    let query = state.registry.begin_query(&connection_id, &query_id);
-    let _submission = state
-        .registry
-        .submission(&connection_id, query.token())
-        .await?;
+    let _submission = query.submission(false).await?;
     let started = std::time::Instant::now();
 
     let mut results = Vec::new();
@@ -132,16 +132,19 @@ pub async fn run_query(
     }
 
     // Deregisters the query; the elapsed time below must not include it.
+    drop(_submission);
     drop(query);
     let total_elapsed_ms = started.elapsed().as_millis() as u64;
 
-    record_history(
-        &state,
-        &connection_id,
-        &sql_text,
-        &results,
-        total_elapsed_ms,
-    );
+    if record_in_history.unwrap_or(true) {
+        record_history(
+            &state,
+            &connection_id,
+            &sql_text,
+            &results,
+            total_elapsed_ms,
+        );
+    }
 
     // Kept so an export can read the rows from here rather than have the UI
     // send them back; see `results`.
@@ -233,8 +236,11 @@ pub async fn script_summary(
     connection_id: Option<String>,
     sql_text: String,
 ) -> Result<ScriptSummary> {
+    if sql_text.len() > 8 * 1024 * 1024 {
+        return Err(crate::budget::exceeded("This editor submission"));
+    }
     let driver = match connection_id {
-        Some(id) => state.registry.get(&id).await.ok(),
+        Some(id) => Some(state.registry.get(&id).await?),
         None => None,
     };
     let rules = driver
@@ -259,8 +265,24 @@ pub async fn script_summary(
 /// `offset` is a UTF-16 code unit index — a CodeMirror document position,
 /// passed through unconverted. See [`sql::statement_at`].
 #[tauri::command]
-pub fn statement_at_cursor(sql_text: String, offset: usize) -> Option<String> {
-    sql::statement_at(&sql_text, offset)
+pub async fn statement_at_cursor(
+    state: State<'_, AppState>,
+    connection_id: String,
+    sql_text: String,
+    offset: usize,
+) -> Result<Option<String>> {
+    if sql_text.len() > 8 * 1024 * 1024 {
+        return Err(crate::budget::exceeded("This editor submission"));
+    }
+    let driver = state.registry.get(&connection_id).await?;
+    if !driver.dialect().is_sql() {
+        return Ok(None);
+    }
+    Ok(sql::statement_at_with(
+        &sql_text,
+        offset,
+        driver.dialect().lex_rules(),
+    ))
 }
 
 /// Release results when their tab closes or replaces them.

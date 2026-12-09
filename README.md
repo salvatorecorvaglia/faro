@@ -12,7 +12,7 @@
 
 ## Features ✨
 
-- ⚡ **Multi-Engine Support**: Native drivers for **PostgreSQL**, **MySQL**, **MariaDB**, **SQLite**, **DuckDB**, **MongoDB**, **ClickHouse**, and **Microsoft SQL Server (MSSQL)** with configurable SSL/TLS connection modes, automatic protocol fallback probing (`Prefer` HTTPS to HTTP), and custom CA/client certificate authentication.
+- ⚡ **Multi-Engine Support**: Native drivers for **PostgreSQL**, **MySQL**, **MariaDB**, **SQLite**, **DuckDB**, **MongoDB**, **ClickHouse**, and **Microsoft SQL Server (MSSQL)** with configurable SSL/TLS connection modes, including verified HTTPS for ClickHouse unless TLS is disabled.
 - 🛡️ **Read-Only Mode & Safety**: SQL validation and engine-supported read-only settings help prevent accidental writes. This is not an authorization boundary: use database credentials with restricted privileges when writes must be impossible.
 - 🔒 **Secure Credential Storage**: Native OS password manager integration (macOS Keychain, Windows Credential Manager, Linux Secret Service via system `keyring`) with dynamic runtime re-probing and synchronized session fallback handling.
 - 📝 **Advanced SQL Editor & Command Palette**: Built with CodeMirror 6 featuring schema-aware autocompletion, configurable per-tab row limits, query formatting (`sql-formatter`), multi-query execution, and a keyboard-first Command Palette (`Cmd+K` / `Ctrl+K`).
@@ -37,7 +37,7 @@
 | **ClickHouse**         | Analytical Columnar | HTTP Interface (`reqwest`)                        | `58123`         |
 | **SQL Server (MSSQL)** | Relational          | Native TDS (`tiberius` with `native-tls` + `bb8`) | `51433`         |
 
-> **SQL Server read-only mode, specifically:** Faro's read-only setting is enforced two ways — its own SQL statement validator, and (where the engine supports it) a server-side session flag. For SQL Server that flag is `ApplicationIntent=ReadOnly`, which Azure SQL Database and an Always On availability group both enforce server-side, but a **standalone** SQL Server instance — including the one in this project's own test containers — silently ignores it and accepts writes anyway. Against a standalone instance, Faro's own statement validator is the only thing actually preventing a write; every other supported engine additionally rejects writes at the server itself.
+> **SQL Server read-only mode:** Faro checks statements and sets `ApplicationIntent=ReadOnly`. SQL Server uses this setting for routing according to the deployment. Use database credentials with restricted write privileges when writes must be impossible.
 
 ---
 

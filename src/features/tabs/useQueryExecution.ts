@@ -4,17 +4,12 @@ import * as ipc from '@/ipc';
 import type { ScriptSummary } from '@/ipc/types';
 import { shortcut } from '@/lib/shortcuts';
 import { confirmDialog } from '@/state/confirm';
-import { type Tab, useTabs } from '@/state/tabs';
+import { privateSqlEnabled, type Tab, useTabs } from '@/state/tabs';
 
 let queryCounter = 0;
 
 async function confirmScript(connectionId: string, sql: string): Promise<boolean> {
-  let summary: ScriptSummary;
-  try {
-    summary = await ipc.scriptSummary(connectionId, sql);
-  } catch {
-    return true;
-  }
+  const summary: ScriptSummary = await ipc.scriptSummary(connectionId, sql);
   if (summary.statements < 2 || summary.writes === 0) return true;
   const writes = summary.writes === 1 ? '1 of them changes' : `${summary.writes} of them change`;
   return confirmDialog(
@@ -53,7 +48,13 @@ export function useQueryExecution(tab: Tab, editor: RefObject<EditorHandle | nul
       const queryId = `q-${++queryCounter}`;
       update(t.id, { running: true, queryId, error: null, activeResultIndex: 0 });
       try {
-        const result = await ipc.runQuery(t.connectionId, sqlText, queryId, t.rowLimit);
+        const result = await ipc.runQuery(
+          t.connectionId,
+          sqlText,
+          queryId,
+          t.rowLimit,
+          privateSqlEnabled() ? false : undefined,
+        );
         update(t.id, {
           running: false,
           queryId: null,
@@ -90,11 +91,14 @@ export function useQueryExecution(tab: Tab, editor: RefObject<EditorHandle | nul
     let proceed: boolean;
     try {
       proceed = await confirmScript(t.connectionId, text);
+    } catch (error) {
+      update(t.id, { error: ipc.errorMessage(error) });
+      return;
     } finally {
       checking.current = false;
     }
     if (proceed) return runText(text, t);
-  }, [runText, editor]);
+  }, [runText, editor, update]);
 
   /**
    * The statement the cursor is sitting in, resolved by the backend.
@@ -112,7 +116,8 @@ export function useQueryExecution(tab: Tab, editor: RefObject<EditorHandle | nul
   cursorOffsetRef.current = cursorOffset;
 
   useEffect(() => {
-    if (!tab.sql.trim()) {
+    const connectionId = tab.connectionId;
+    if (!connectionId || !tab.sql.trim()) {
       setCursorStatement(null);
       return;
     }
@@ -121,7 +126,7 @@ export function useQueryExecution(tab: Tab, editor: RefObject<EditorHandle | nul
     let cancelled = false;
     const timer = setTimeout(() => {
       ipc
-        .statementAtCursor(tab.sql, cursorOffset)
+        .statementAtCursor(connectionId, tab.sql, cursorOffset)
         .then((stmt) => {
           if (!cancelled) setCursorStatement(stmt);
         })
@@ -133,7 +138,7 @@ export function useQueryExecution(tab: Tab, editor: RefObject<EditorHandle | nul
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [tab.sql, cursorOffset]);
+  }, [tab.connectionId, tab.sql, cursorOffset]);
 
   /**
    * Run the statement under the cursor *now*, not the one the hint last saw.
@@ -146,10 +151,11 @@ export function useQueryExecution(tab: Tab, editor: RefObject<EditorHandle | nul
    */
   const runStatement = useCallback(async () => {
     const t = tabRef.current;
+    if (!t.connectionId) return;
     const offset = editor.current?.cursorOffset() ?? cursorOffsetRef.current;
     let statement: string | null;
     try {
-      statement = await ipc.statementAtCursor(t.sql, offset);
+      statement = await ipc.statementAtCursor(t.connectionId, t.sql, offset);
     } catch (e) {
       update(t.id, { error: ipc.errorMessage(e) });
       return;

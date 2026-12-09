@@ -33,7 +33,7 @@ const blank = (): ConnectionConfig => ({
 function readOnlyHint(engine: Engine): string {
   const faroSide = 'Faro will refuse edits, imports, restores and write statements.';
   return engine === 'sqlserver'
-    ? `${faroSide} SQL Server has no server-side read-only session, so this is enforced by Faro only.`
+    ? `${faroSide} SQL Server uses read-only intent for routing. Use database credentials with restricted write privileges for enforcement.`
     : `${faroSide} The database is asked to enforce it as well.`;
 }
 

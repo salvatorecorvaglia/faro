@@ -53,9 +53,10 @@ export function QueryTab({ tab }: { tab: Tab }) {
     tab.connectionId ? s.byConnection[tab.connectionId] : undefined,
   );
 
+  const connectionGeneration = conn?.generation ?? (conn?.connected ? conn.id : null);
   useEffect(() => {
-    if (tab.connectionId) ensureSchema(tab.connectionId);
-  }, [tab.connectionId, ensureSchema]);
+    if (tab.connectionId && connectionGeneration) void ensureSchema(tab.connectionId);
+  }, [tab.connectionId, connectionGeneration, ensureSchema]);
 
   // Memoized so the editor's reconfigure effect does not fire on every render;
   // a new object identity each time would rebuild the completion source.

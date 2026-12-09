@@ -20,6 +20,8 @@ interface ConnectionState {
   clearError: () => void;
 }
 
+let refreshGeneration = 0;
+
 export const useConnections = create<ConnectionState>((set, get) => ({
   items: [],
   loading: true,
@@ -28,14 +30,23 @@ export const useConnections = create<ConnectionState>((set, get) => ({
   keychainOk: true,
 
   refresh: async () => {
+    const generation = ++refreshGeneration;
     try {
       const [items, keychainOk] = await Promise.all([
         ipc.listConnectionStatus(),
         ipc.keychainAvailable(),
       ]);
+      if (generation !== refreshGeneration) return;
+      const previous = new Map(get().items.map((item) => [item.id, item]));
+      for (const item of items) {
+        const old = previous.get(item.id);
+        if (old && (old.generation !== item.generation || old.connected !== item.connected)) {
+          useSchemaCache.getState().invalidate(item.id);
+        }
+      }
       set({ items, keychainOk, loading: false });
     } catch (e) {
-      set({ error: ipc.errorMessage(e), loading: false });
+      if (generation === refreshGeneration) set({ error: ipc.errorMessage(e), loading: false });
     }
   },
 
@@ -43,6 +54,7 @@ export const useConnections = create<ConnectionState>((set, get) => ({
     set((s) => ({ connecting: new Set(s.connecting).add(id), error: null }));
     try {
       await ipc.connect(id);
+      useSchemaCache.getState().invalidate(id);
       await get().refresh();
       return true;
     } catch (e) {
@@ -91,6 +103,7 @@ export const useConnections = create<ConnectionState>((set, get) => ({
   remove: async (id) => {
     try {
       await ipc.deleteConnection(id);
+      useSchemaCache.getState().invalidate(id);
       await get().refresh();
     } catch (e) {
       set({ error: ipc.errorMessage(e) });

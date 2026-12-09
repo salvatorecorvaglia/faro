@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import type { TableColumns } from '@/ipc/types';
-import { toCompletionSchema } from '@/state/schemaCache';
+import { toCompletionSchema, useSchemaCache } from '@/state/schemaCache';
+import { mockInvoke } from '@/test/ipc';
 
 const t = (name: string, columns: string[], schema: string | null = null): TableColumns => ({
   schema,
@@ -34,4 +35,22 @@ describe('toCompletionSchema', () => {
   it('handles an empty cache', () => {
     expect(toCompletionSchema([])).toEqual({});
   });
+});
+
+it('discards a late snapshot after invalidation and keeps the new snapshot', async () => {
+  const id = 'reconnected';
+  let finishOld!: (tables: TableColumns[]) => void;
+  const old = new Promise<TableColumns[]>((resolve) => {
+    finishOld = resolve;
+  });
+  let calls = 0;
+  mockInvoke({ schema_snapshot: () => (++calls === 1 ? old : [t('new', ['id'])]) });
+  const cache = useSchemaCache.getState();
+  const first = cache.ensure(id);
+  cache.invalidate(id);
+  await cache.ensure(id);
+  finishOld([t('old', ['id'])]);
+  await first;
+  expect(cache.get(id)).toEqual([t('new', ['id'])]);
+  expect(useSchemaCache.getState().loading.has(id)).toBe(false);
 });

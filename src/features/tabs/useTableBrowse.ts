@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import * as ipc from '@/ipc';
 import type { TableDetail } from '@/ipc/types';
 import type { GridFilter, SortState } from '@/lib/grid';
+import { useConnections } from '@/state/connections';
 import { type Tab, useTabs } from '@/state/tabs';
 
 let browseCounter = 0;
@@ -24,6 +25,9 @@ export function useTableBrowse(tab: Tab, onPageLoaded: () => void) {
       const t = useTabs.getState().tabs.find((candidate) => candidate.id === tabRef.current.id);
       if (!t?.connectionId || !t.table) return;
 
+      const generation =
+        useConnections.getState().items.find((item) => item.id === t.connectionId)?.generation ??
+        undefined;
       const queryId = `b-${++browseCounter}`;
       // A load still in flight is about to be superseded. Its reply would be
       // ignored anyway (see below), but the query itself kept running on the
@@ -46,19 +50,24 @@ export function useTableBrowse(tab: Tab, onPageLoaded: () => void) {
             filters: nextFilters,
           },
           queryId,
+          generation,
         );
         // A newer load can start (and overwrite `queryId`) while this one is
         // still in flight — a sort click right after a filter edit, say.
         // Applying whichever response lands last regardless of order would
         // silently show the wrong page under a newer sort/filter/offset, so
         // only the most recently started request's result is ever committed.
-        if (useTabs.getState().tabs.find((tab) => tab.id === t.id)?.queryId !== queryId) return;
+        if (useTabs.getState().tabs.find((tab) => tab.id === t.id)?.queryId !== queryId) {
+          void ipc.releaseResult(queryId).catch(() => {});
+          return;
+        }
         // What the page was loaded with goes into the store beside it, so a
         // return to this tab shows it as it was left.
         update(t.id, {
           running: false,
           queryId: null,
           browseResult: result,
+          browseGeneration: generation,
           resultQueryId: queryId,
           browseOffset: nextOffset,
           browseSort: nextSort,
@@ -74,6 +83,10 @@ export function useTableBrowse(tab: Tab, onPageLoaded: () => void) {
         onLoaded.current();
       } catch (e) {
         if (useTabs.getState().tabs.find((tab) => tab.id === t.id)?.queryId !== queryId) return;
+        const current = useTabs.getState().tabs.find((tab) => tab.id === t.id);
+        if (!current) return;
+        setSort(current.browseSort);
+        setFilters(current.browseFilters);
         update(t.id, { running: false, queryId: null, error: ipc.errorMessage(e) });
       }
     },

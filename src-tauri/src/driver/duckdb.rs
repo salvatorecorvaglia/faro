@@ -213,7 +213,12 @@ impl DuckDbDriver {
 
     /// Fetch a result set, capping at `limit` with one extra row to detect
     /// truncation.
-    fn fetch(conn: &Connection, sql: &str, limit: u64) -> Result<ResultSet> {
+    fn fetch(
+        conn: &Connection,
+        sql: &str,
+        limit: u64,
+        pages: Option<super::PageSender>,
+    ) -> Result<ResultSet> {
         let started = Instant::now();
         let mut stmt = conn.prepare(sql).map_err(map_err)?;
 
@@ -283,6 +288,13 @@ impl DuckDbDriver {
                     Err(_) => Value::Null,
                 })
                 .collect();
+            if let Some(sender) = &pages {
+                if let Some(page) = super::take_full_page(&columns, &mut data, &mut budget, &row) {
+                    sender
+                        .blocking_send(page)
+                        .map_err(|_| FaroError::Cancelled)?;
+                }
+            }
             budget.push(&row)?;
             data.push(row);
         }
@@ -546,7 +558,18 @@ impl Driver for DuckDbDriver {
         } else {
             sql.to_string()
         };
-        self.with_conn_cancellable(cancel, move |c| Self::fetch(c, &sql, limit))
+        self.with_conn_cancellable(cancel, move |c| Self::fetch(c, &sql, limit, None))
+            .await
+    }
+
+    async fn stream_query(
+        &self,
+        sql: &str,
+        cancel: CancellationToken,
+        pages: super::PageSender,
+    ) -> Result<ResultSet> {
+        let sql = sql.to_owned();
+        self.with_conn_cancellable(cancel, move |c| Self::fetch(c, &sql, u64::MAX, Some(pages)))
             .await
     }
 

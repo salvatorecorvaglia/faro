@@ -17,6 +17,7 @@ import { confirmDialog } from '@/state/confirm';
 export function ApplyBar({
   changeCount,
   applying,
+  stale = false,
   error,
   onApply,
   onDiscard,
@@ -25,6 +26,7 @@ export function ApplyBar({
 }: {
   changeCount: number;
   applying: boolean;
+  stale?: boolean;
   error: string | null;
   onApply: () => void;
   onDiscard: () => void;
@@ -79,7 +81,7 @@ export function ApplyBar({
           type="button"
           className="btn btn-ghost text-xs"
           onClick={togglePreview}
-          disabled={applying}
+          disabled={applying || stale}
         >
           {preview ? 'Hide SQL' : 'Show SQL'}
         </button>
@@ -93,7 +95,7 @@ export function ApplyBar({
           type="button"
           className="btn btn-primary"
           onClick={confirmAndApply}
-          disabled={applying}
+          disabled={applying || stale}
         >
           {applying && <Spinner size={11} />}
           Apply

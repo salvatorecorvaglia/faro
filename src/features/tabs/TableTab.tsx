@@ -97,8 +97,11 @@ export function TableTab({ tab }: { tab: Tab }) {
     () => unaddressableKeyReason(tab.browseResult, detail?.primaryKey ?? []),
     [tab.browseResult, detail],
   );
+  const stalePage = !!tab.browseResult && tab.browseGeneration !== (conn?.generation ?? undefined);
   const editable =
+    !stalePage &&
     !connectionReadOnly &&
+    conn?.capabilities?.managedWrites !== false &&
     !keyBlocker &&
     (detail?.primaryKey.length ? detail.kind === 'table' : false);
   const dirty = hasChanges(edits);
@@ -110,22 +113,27 @@ export function TableTab({ tab }: { tab: Tab }) {
     update(tab.id, { dirty });
   }, [dirty, tab.id, update]);
 
+  const operationState = useRef({ applying, importOpen, dirty });
+  operationState.current = { applying, importOpen, dirty };
+
   /**
    * Confirm before throwing away unsaved work.
    *
    * Reports whether it went ahead, so a caller that already moved some UI state
    * optimistically can put it back when the user declines.
    */
-  const guardUnsaved = useCallback(
-    async (action: () => void): Promise<boolean> => {
-      if (dirty && !(await confirmDialog('Discard your unsaved changes?', { danger: true }))) {
-        return false;
-      }
-      action();
-      return true;
-    },
-    [dirty],
-  );
+  const guardUnsaved = useCallback(async (action: () => void): Promise<boolean> => {
+    if (operationState.current.applying || operationState.current.importOpen) return false;
+    if (
+      operationState.current.dirty &&
+      !(await confirmDialog('Discard your unsaved changes?', { danger: true }))
+    ) {
+      return false;
+    }
+    if (operationState.current.applying || operationState.current.importOpen) return false;
+    action();
+    return true;
+  }, []);
 
   const filterTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -173,9 +181,9 @@ export function TableTab({ tab }: { tab: Tab }) {
   }, [tab.browseResult, detail, edits]);
 
   async function onApply() {
-    if (!tab.connectionId || !tab.table) return;
+    if (!tab.connectionId || !tab.table || tab.running || importOpen || stalePage) return;
     await apply(async () => {
-      await ipc.applyChanges(tab.connectionId!, tab.table!, pendingChanges);
+      await ipc.applyChanges(tab.connectionId!, tab.table!, pendingChanges, tab.browseGeneration);
       setEdits(emptyEdits());
       // Re-read defaults and trigger changes after the transaction commits.
       await load(offset, sort, filters);
@@ -187,7 +195,7 @@ export function TableTab({ tab }: { tab: Tab }) {
   const browseResult = tab.browseResult;
   const gridEditing = useMemo(
     () =>
-      editable
+      editable && !tab.running && !applying && !importOpen
         ? {
             edits,
             onCellEdit: (rowIndex: number, column: string, value: EditValue) => {
@@ -202,7 +210,7 @@ export function TableTab({ tab }: { tab: Tab }) {
             onRemoveInsert: (i: number) => setEdits((e) => removeInsert(e, i)),
           }
         : undefined,
-    [editable, edits, browseResult],
+    [editable, edits, browseResult, tab.running, applying, importOpen],
   );
 
   const hasMore = tab.browseResult?.truncated ?? false;
@@ -237,6 +245,7 @@ export function TableTab({ tab }: { tab: Tab }) {
             type="button"
             className="btn btn-ghost"
             onClick={() => setEdits((e) => addRow(e, detail.columns))}
+            disabled={tab.running || applying || importOpen}
             title="Add a row"
           >
             <IconPlus size={12} /> Row
@@ -257,7 +266,8 @@ export function TableTab({ tab }: { tab: Tab }) {
           <button
             type="button"
             className="btn btn-ghost"
-            onClick={() => setImportOpen(true)}
+            onClick={() => guardUnsaved(() => setImportOpen(true))}
+            disabled={tab.running || applying}
             title="Import a file into this table"
           >
             <IconUpload size={12} /> Import
@@ -291,6 +301,12 @@ export function TableTab({ tab }: { tab: Tab }) {
         </div>
       </div>
 
+      {stalePage && (
+        <p role="status" className="border-b border-line px-2 py-1 text-xs text-warning">
+          Refresh this table to edit rows in the current connection.
+        </p>
+      )}
+
       <div className="min-h-0 flex-1">
         <ResultPanel
           statements={[]}
@@ -312,6 +328,7 @@ export function TableTab({ tab }: { tab: Tab }) {
         <ApplyBar
           changeCount={changeCount(edits)}
           applying={applying}
+          stale={stalePage}
           error={applyError}
           onApply={onApply}
           onDiscard={() => {
@@ -336,7 +353,7 @@ export function TableTab({ tab }: { tab: Tab }) {
         result={tab.browseResult}
         source={tab.resultQueryId ? { queryId: tab.resultQueryId, statement: 0 } : null}
         connectionId={tab.connectionId}
-        table={tab.table}
+        table={(conn?.capabilities?.wholeTableExport ?? engine !== 'mongodb') ? tab.table : null}
         defaultName={tab.table?.name ?? 'export'}
       />
 

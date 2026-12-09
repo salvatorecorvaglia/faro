@@ -690,6 +690,15 @@ impl Driver for PostgresDriver {
         super::fetch::fetch_capped_pg(&self.pool, sql, limit, cancel).await
     }
 
+    async fn stream_query(
+        &self,
+        sql: &str,
+        cancel: CancellationToken,
+        pages: super::PageSender,
+    ) -> Result<ResultSet> {
+        super::fetch::fetch_pages_pg(&self.pool, sql, u64::MAX, cancel, Some(pages)).await
+    }
+
     async fn execute(&self, sql: &str, cancel: CancellationToken) -> Result<ExecResult> {
         let started = Instant::now();
         let owned = sql.to_string();

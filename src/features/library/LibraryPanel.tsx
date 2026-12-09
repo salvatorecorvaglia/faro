@@ -9,7 +9,7 @@ import { formatDuration, formatRowCount } from '@/lib/value';
 import { confirmDialog } from '@/state/confirm';
 import { useConnections } from '@/state/connections';
 import { groupByFolder, useLibrary } from '@/state/library';
-import { useTabs } from '@/state/tabs';
+import { privateSqlEnabled, setPrivateSql, useTabs } from '@/state/tabs';
 import { SaveQueryDialog } from './SaveQueryDialog';
 
 type LibraryTab = 'saved' | 'history';
@@ -98,10 +98,36 @@ export function LibraryPanel() {
               <ErrorBanner message={error} onDismiss={clearError} />
             </div>
           )}
+          {tab === 'history' && <PrivateSqlSetting />}
           <div className="min-h-0 flex-1">{tab === 'saved' ? <SavedList /> : <HistoryList />}</div>
         </div>
       )}
     </div>
+  );
+}
+
+function PrivateSqlSetting() {
+  const [enabled, setEnabled] = useState(privateSqlEnabled);
+  const [error, setError] = useState(false);
+  return (
+    <label className="px-2 py-1 text-xs text-muted">
+      <input
+        className="mr-1"
+        type="checkbox"
+        checked={enabled}
+        onChange={(event) => {
+          try {
+            setPrivateSql(event.target.checked);
+            setEnabled(event.target.checked);
+            setError(false);
+          } catch {
+            setError(true);
+          }
+        }}
+      />
+      Pause query history and draft saving
+      {error && <span role="alert"> Could not save the privacy setting.</span>}
+    </label>
   );
 }
 
@@ -152,7 +178,7 @@ function SavedList() {
                   title={q.sql}
                 >
                   <span className="min-w-0 flex-1 truncate text-xs">{q.name}</span>
-                  <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+                  <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
                     <button
                       type="button"
                       className="btn btn-ghost px-1"

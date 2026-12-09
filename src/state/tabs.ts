@@ -42,6 +42,7 @@ export interface Tab {
   results: StatementResult[];
   /** Table tabs hold a single result set instead. */
   browseResult: ResultSet | null;
+  browseGeneration?: string;
 
   running: boolean;
   /** Identifies the in-flight query so it can be cancelled. */
@@ -115,6 +116,24 @@ const nextId = () => `tab-${launch}-${++counter}`;
 
 /** Where query tabs are kept between launches. */
 export const TABS_STORAGE_KEY = 'faro.tabs';
+const SQL_PRIVACY_KEY = 'faro.privateSql';
+
+export function privateSqlEnabled(): boolean {
+  try {
+    return localStorage.getItem(SQL_PRIVACY_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setPrivateSql(enabled: boolean): void {
+  if (enabled) {
+    localStorage.setItem(SQL_PRIVACY_KEY, '1');
+    debouncedStorage.removeItem?.(TABS_STORAGE_KEY);
+  } else {
+    localStorage.removeItem(SQL_PRIVACY_KEY);
+  }
+}
 
 /**
  * `localStorage`, written at most every `WRITE_DELAY_MS`.
@@ -152,6 +171,7 @@ if (typeof window !== 'undefined') {
 
 const debouncedStorage: StateStorage = {
   getItem: (key) => {
+    if (privateSqlEnabled()) return null;
     try {
       return pendingWrites.get(key) ?? localStorage.getItem(key);
     } catch {
@@ -159,6 +179,7 @@ const debouncedStorage: StateStorage = {
     }
   },
   setItem: (key, value) => {
+    if (privateSqlEnabled()) return;
     pendingWrites.set(key, value);
     if (!writeTimer) writeTimer = setTimeout(flushTabStorage, WRITE_DELAY_MS);
   },

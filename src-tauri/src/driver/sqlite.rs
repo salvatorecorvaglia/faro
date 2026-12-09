@@ -98,6 +98,16 @@ impl Session {
         joined.map_err(|error| FaroError::Other(format!("SQLite worker failed: {error}")))?
     }
     async fn query(&self, sql: String, limit: u64, cancel: CancellationToken) -> Result<ResultSet> {
+        self.query_pages(sql, limit, cancel, None).await
+    }
+
+    async fn query_pages(
+        &self,
+        sql: String,
+        limit: u64,
+        cancel: CancellationToken,
+        pages: Option<super::PageSender>,
+    ) -> Result<ResultSet> {
         self.run(cancel, move |connection, token, _| {
             let started = Instant::now();
             let mut statement = connection.prepare(&sql).map_err(db_error)?;
@@ -155,6 +165,15 @@ impl Session {
                         Err(_) => Value::Null,
                     })
                     .collect::<Vec<_>>();
+                if let Some(sender) = &pages {
+                    if let Some(page) =
+                        super::take_full_page(&columns, &mut rows, &mut budget, &values)
+                    {
+                        sender
+                            .blocking_send(page)
+                            .map_err(|_| FaroError::Cancelled)?;
+                    }
+                }
                 budget.push(&values)?;
                 rows.push(values);
             }
@@ -440,6 +459,17 @@ impl Driver for SqliteDriver {
             .query(sql.into(), crate::driver::clamp_limit(Some(limit)), cancel)
             .await
     }
+    async fn stream_query(
+        &self,
+        sql: &str,
+        cancel: CancellationToken,
+        pages: super::PageSender,
+    ) -> Result<ResultSet> {
+        self.pool
+            .query_pages(sql.to_owned(), u64::MAX, cancel, Some(pages))
+            .await
+    }
+
     async fn execute(&self, sql: &str, cancel: CancellationToken) -> Result<ExecResult> {
         let sql = sql.to_owned();
         self.pool

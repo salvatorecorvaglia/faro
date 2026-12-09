@@ -61,7 +61,11 @@ vi.mock('@/features/editor/Editor', () => ({
  * undeclared commands, so it still has to be named somewhere. Once, here.
  */
 function mockQueryTab(handlers: Parameters<typeof mockInvoke>[0] = {}) {
-  return mockInvoke({ schema_snapshot: () => [], ...handlers });
+  return mockInvoke({
+    schema_snapshot: () => [],
+    script_summary: () => ({ statements: 1, writes: 0 }),
+    ...handlers,
+  });
 }
 
 function connection(overrides: Partial<ConnectionStatus> = {}): ConnectionStatus {
@@ -351,6 +355,14 @@ describe('QueryTab', () => {
     expect(currentTab().running).toBe(false);
     expect(currentTab().error).toBe('relation "users" does not exist');
     expect(currentTab().results).toHaveLength(0);
+  });
+
+  it('does not execute when script preflight fails', async () => {
+    mockQueryTab({ script_summary: faroError('other', 'Could not check the script') });
+    renderQueryTab();
+    fireEvent.click(screen.getByRole('button', { name: /Run/ }));
+    await screen.findByText('Could not check the script');
+    expectCallCount('run_query', 0);
   });
 
   describe('running a whole script', () => {

@@ -143,6 +143,7 @@ export function ImportDialog({
     <Modal
       open={open}
       onClose={() => {
+        if (busy) return;
         reset();
         onClose();
       }}
@@ -250,6 +251,7 @@ export function ImportDialog({
           <button
             className="btn btn-ghost"
             onClick={() => {
+              if (busy) return;
               reset();
               onClose();
             }}

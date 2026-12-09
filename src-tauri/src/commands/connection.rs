@@ -20,6 +20,17 @@ pub struct ConnectionStatus {
     pub has_password: bool,
     pub active_config: Option<ConnectionConfig>,
     pub reconnect_required: bool,
+    pub capabilities: Option<ConnectionCapabilities>,
+    pub generation: Option<uuid::Uuid>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ConnectionCapabilities {
+    pub page_export: bool,
+    pub whole_table_export: bool,
+    pub restore: bool,
+    pub managed_writes: bool,
 }
 
 /// Run a synchronous keychain call on the blocking pool.
@@ -66,13 +77,31 @@ pub async fn list_connection_status(state: State<'_, AppState>) -> Result<Vec<Co
 
     let mut out = Vec::with_capacity(configs.len());
     for (index, config) in configs.into_iter().enumerate() {
-        let (connected, active_config, credentials_changed) =
-            state.registry.status(&config.id).await;
-        let reconnect_required = credentials_changed
+        let status = state.registry.session_status(&config.id).await;
+        let connected = status.is_some();
+        let active_config = status.as_ref().and_then(|session| session.config.clone());
+        let reconnect_required = status
+            .as_ref()
+            .is_some_and(|session| session.credentials_changed)
             || active_config
                 .as_ref()
                 .is_some_and(|active| !active.same_session(&config));
+        let generation = status.as_ref().map(|session| session.generation);
+        let capabilities = status.map(|session| {
+            let driver = session.driver;
+            let writable = active_config
+                .as_ref()
+                .is_some_and(|active| !active.read_only);
+            ConnectionCapabilities {
+                page_export: true,
+                whole_table_export: driver.supports_whole_table_export(),
+                restore: writable && driver.supports_restore(),
+                managed_writes: writable && driver.dialect().supports_transactions(),
+            }
+        });
         out.push(ConnectionStatus {
+            capabilities,
+            generation,
             active_config,
             reconnect_required,
             config,
@@ -104,6 +133,7 @@ pub async fn save_connection(
         config.port = config.engine.default_port();
     }
 
+    let _lifecycle = state.registry.lifecycle(&config.id).await;
     state.store.upsert_connection(&config)?;
 
     // The row goes in first, so a keychain failure leaves a saved connection
@@ -136,6 +166,7 @@ pub async fn save_connection(
 
 #[tauri::command]
 pub async fn delete_connection(state: State<'_, AppState>, id: String) -> Result<()> {
+    let _lifecycle = state.registry.lifecycle(&id).await;
     state.registry.remove(&id).await;
 
     // Best effort on the secret, then delete the row regardless. Failing the
@@ -155,6 +186,7 @@ pub async fn delete_connection(state: State<'_, AppState>, id: String) -> Result
 /// Open a pool for a saved connection.
 #[tauri::command]
 pub async fn connect(state: State<'_, AppState>, id: String) -> Result<()> {
+    let _lifecycle = state.registry.lifecycle(&id).await;
     let config = state
         .store
         .get_connection(&id)?
@@ -218,6 +250,7 @@ pub async fn test_connection(config: ConnectionConfig, password: Option<String>)
 
 #[tauri::command]
 pub async fn disconnect(state: State<'_, AppState>, id: String) -> Result<()> {
+    let _lifecycle = state.registry.lifecycle(&id).await;
     state.registry.remove(&id).await;
     Ok(())
 }

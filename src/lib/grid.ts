@@ -7,11 +7,13 @@ const textCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 
 export interface SortState {
   column: string;
   desc: boolean;
+  columnIndex?: number;
 }
 
 export interface GridFilter {
   column: string;
   op: FilterOp;
+  columnIndex?: number;
   value: string;
 }
 
@@ -30,9 +32,15 @@ export function compareValues(a: Value | undefined, b: Value | undefined): numbe
   if (aNull) return 1;
   if (bNull) return -1;
 
-  const an = numericOf(a!);
-  const bn = numericOf(b!);
-  if (an !== null && bn !== null) return an < bn ? -1 : an > bn ? 1 : 0;
+  if ((a?.kind === 'int' || a?.kind === 'float') && (b?.kind === 'int' || b?.kind === 'float')) {
+    return a.value < b.value ? -1 : a.value > b.value ? 1 : 0;
+  }
+  const an = numericText(a!);
+  const bn = numericText(b!);
+  if (an !== null && bn !== null) {
+    const order = compareNumericText(an, bn);
+    if (order !== null) return order;
+  }
 
   if (a!.kind === 'bool' && b!.kind === 'bool') {
     return Number(a!.value) - Number(b!.value);
@@ -43,21 +51,43 @@ export function compareValues(a: Value | undefined, b: Value | undefined): numbe
   return textCollator.compare(formatValue(a!), formatValue(b!));
 }
 
-/** Numeric view of a value, or null when it is not a number. */
-function numericOf(v: Value): number | null {
-  switch (v.kind) {
+function numericText(value: Value): string | null {
+  switch (value.kind) {
     case 'int':
     case 'float':
-      return v.value;
-    case 'decimal': {
-      // Decimals arrive as strings to protect precision. Comparing them as
-      // floats is fine for ordering even where it would be wrong for display.
-      const n = Number(v.value);
-      return Number.isFinite(n) ? n : null;
-    }
+      return Number.isFinite(value.value) ? String(value.value) : null;
+    case 'decimal':
+      return value.value;
     default:
       return null;
   }
+}
+
+function decimalParts(text: string) {
+  const match = /^([+-]?)([0-9]*)(?:\.([0-9]*))?(?:e([+-]?[0-9]+))?$/i.exec(text.trim());
+  if (!match) return null;
+  const whole = match[2] ?? '';
+  const fraction = match[3] ?? '';
+  if (!whole && !fraction) return null;
+  const allDigits = whole + fraction;
+  const digits = allDigits.replace(/^0+/, '');
+  if (!digits) return { sign: 0, magnitude: 0n, digits: '' };
+  return {
+    sign: match[1] === '-' ? -1 : 1,
+    magnitude: BigInt(match[4] ?? '0') + BigInt(whole.length - (allDigits.length - digits.length)),
+    digits: digits.replace(/0+$/, ''),
+  };
+}
+
+function compareNumericText(a: string, b: string): number | null {
+  const left = decimalParts(a);
+  const right = decimalParts(b);
+  if (!left || !right) return null;
+  if (left.sign !== right.sign) return left.sign - right.sign;
+  if (left.magnitude !== right.magnitude) {
+    return left.sign * (left.magnitude < right.magnitude ? -1 : 1);
+  }
+  return left.sign * (left.digits < right.digits ? -1 : left.digits > right.digits ? 1 : 0);
 }
 
 /** Whether one cell satisfies one filter. */
@@ -82,14 +112,10 @@ export function matchesFilter(cell: Value | undefined, op: FilterOp, needle: str
       return lower.startsWith(target);
     case 'greaterThan':
     case 'lessThan': {
-      const a = numericOf(cell!);
-      const b = Number(needle);
-      // Fall back to text ordering when either side is not numeric, so
-      // `> 'm'` still does something sensible on a text column.
+      const a = numericText(cell!);
       const cmp =
-        a !== null && Number.isFinite(b)
-          ? a - b
-          : lower.localeCompare(target, undefined, { numeric: true });
+        (a === null ? null : compareNumericText(a, needle)) ??
+        lower.localeCompare(target, undefined, { numeric: true });
       return op === 'greaterThan' ? cmp > 0 : cmp < 0;
     }
     default:
@@ -122,7 +148,7 @@ export function applyGridOps(
   if (active.length > 0) {
     rows = rows.filter((row) =>
       active.every((f) => {
-        const i = indexOf.get(f.column);
+        const i = f.columnIndex ?? indexOf.get(f.column);
         // A filter on a column that is no longer present is ignored rather
         // than filtering everything away.
         return i === undefined || matchesFilter(row[i], f.op, f.value);
@@ -131,7 +157,7 @@ export function applyGridOps(
   }
 
   if (sort) {
-    const i = indexOf.get(sort.column);
+    const i = sort.columnIndex ?? indexOf.get(sort.column);
     if (i !== undefined) {
       // Copy before sorting: the unsorted rows belong to the tab's state and
       // sorting in place would mutate it.
@@ -155,8 +181,15 @@ export function applyGridOps(
 }
 
 /** Cycle a column through ascending → descending → unsorted. */
-export function nextSort(current: SortState | null, column: string): SortState | null {
-  if (current?.column !== column) return { column, desc: false };
-  if (!current.desc) return { column, desc: true };
+export function nextSort(
+  current: SortState | null,
+  column: string,
+  columnIndex?: number,
+): SortState | null {
+  const identity = columnIndex === undefined ? { column } : { column, columnIndex };
+  if (current?.column !== column || current.columnIndex !== columnIndex) {
+    return { ...identity, desc: false };
+  }
+  if (!current.desc) return { ...identity, desc: true };
   return null;
 }

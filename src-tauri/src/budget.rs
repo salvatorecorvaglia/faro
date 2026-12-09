@@ -73,6 +73,17 @@ impl RowBudget {
         }
         Ok(())
     }
+    pub fn fits(&self, row: &[Value]) -> bool {
+        self.rows
+            .saturating_add(self.columns)
+            .saturating_add(row_bytes(row))
+            <= RESULT_BYTES
+    }
+
+    pub fn clear_rows(&mut self) {
+        self.rows = 0;
+    }
+
     pub fn push(&mut self, row: &[Value]) -> Result<()> {
         self.rows = self.rows.saturating_add(row_bytes(row));
         if self.rows.saturating_add(self.columns) > RESULT_BYTES {

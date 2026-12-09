@@ -97,16 +97,13 @@ export function Sidebar() {
   /**
    * Re-read one connection's schema.
    *
-   * Also drops the autocomplete cache, which is the honest consequence of the
-   * schema having changed. Note that a query tab already open keeps its
-   * completions until it is reopened: `QueryTab`'s `ensureSchema` effect keys
-   * on the connection id, which has not changed. Refetching into a live tab is
-   * a larger change than this one, and stale completions are a smaller problem
-   * than a tree that cannot be refreshed at all.
+   * Refreshes autocomplete for query tabs that are already open.
    */
   const bumpTree = useCallback((id: string) => {
     setTreeNonce((n) => ({ ...n, [id]: (n[id] ?? 0) + 1 }));
-    useSchemaCache.getState().invalidate(id);
+    const cache = useSchemaCache.getState();
+    cache.invalidate(id);
+    void cache.ensure(id);
   }, []);
 
   function openNew() {
@@ -390,11 +387,18 @@ function ConnectionNode({
               <button
                 type="button"
                 className="btn btn-ghost px-1"
-                disabled={active.readOnly}
+                disabled={
+                  !(
+                    conn.capabilities?.restore ??
+                    (!active.readOnly && active.engine !== 'clickhouse')
+                  )
+                }
                 title={
                   active.readOnly
                     ? 'This connection is open read-only'
-                    : 'Restore a dump into this database'
+                    : active.engine === 'clickhouse'
+                      ? 'Restore is unavailable for ClickHouse'
+                      : 'Restore a dump into this database'
                 }
                 onClick={(e) => {
                   e.stopPropagation();

@@ -44,7 +44,7 @@ export function BackupDialog({
   const [includeData, setIncludeData] = useState(true);
   const [dropExisting, setDropExisting] = useState(false);
   const [allowBestEffort, setAllowBestEffort] = useState(false);
-  const { busy, error, done, reset, run } = useAsyncAction();
+  const { busy, error, done, reset, run, setError } = useAsyncAction();
   const [queryId, setQueryId] = useState<string | null>(null);
   const progress = useBackendProgress<BackupProgress>(ipc.BACKUP_PROGRESS_EVENT, busy, queryId);
 
@@ -134,6 +134,11 @@ export function BackupDialog({
   return (
     <Modal open={open} onClose={onClose} title={`Back up ${connectionName}`} width={520}>
       <div className="flex flex-col gap-3">
+        <p className="text-xs text-muted">
+          Choose tables from{' '}
+          {dataTables.find((table) => table.schema)?.schema ?? 'the default schema'}. Faro can
+          restore backups up to 64 MiB.
+        </p>
         <div className="flex flex-col gap-1.5">
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -250,6 +255,19 @@ export function BackupDialog({
           </div>
         )}
 
+        {busy && queryId && connectionId && (
+          <button
+            className="btn btn-outline self-start"
+            type="button"
+            onClick={() => {
+              void ipc.cancelQuery(connectionId, queryId).catch((failure) => {
+                setError(ipc.errorMessage(failure));
+              });
+            }}
+          >
+            Cancel operation
+          </button>
+        )}
         {error && <ErrorBanner message={error} onDismiss={reset} />}
         {done && <p className="break-all text-xs text-success">{done}</p>}
 
@@ -295,7 +313,7 @@ export function RestoreDialog({
   const [path, setPath] = useState<string | null>(null);
   const [info, setInfo] = useState<ipc.BackupFileInfo | null>(null);
   const [stopOnError, setStopOnError] = useState(true);
-  const { busy, error, done, reset: resetStatus, run } = useAsyncAction();
+  const { busy, error, done, reset: resetStatus, run, setError } = useAsyncAction();
   const [queryId, setQueryId] = useState<string | null>(null);
   const progress = useBackendProgress<{ done: number; total: number }>(
     ipc.RESTORE_PROGRESS_EVENT,
@@ -323,7 +341,7 @@ export function RestoreDialog({
     setPath(picked);
     setInfo(null);
     await run(async () => {
-      setInfo(await ipc.inspectBackup(picked));
+      setInfo(await ipc.inspectBackup(picked, connectionId ?? undefined));
     });
   }
 
@@ -340,7 +358,13 @@ export function RestoreDialog({
     const ok = await run(async () => {
       const operationId = `res-${++restoreCounter}-${crypto.randomUUID()}`;
       setQueryId(operationId);
-      const result = await ipc.restoreDatabase(connectionId, path, { stopOnError }, operationId);
+      const result = await ipc.restoreDatabase(
+        connectionId,
+        path,
+        { stopOnError },
+        operationId,
+        info?.preparationId,
+      );
       return result.failed === 0
         ? `Ran ${result.statements} statements successfully.`
         : `Ran ${result.statements} statements; ${result.failed} failed.`;
@@ -407,6 +431,19 @@ export function RestoreDialog({
           </div>
         )}
 
+        {busy && queryId && connectionId && (
+          <button
+            className="btn btn-outline self-start"
+            type="button"
+            onClick={() => {
+              void ipc.cancelQuery(connectionId, queryId).catch((failure) => {
+                setError(ipc.errorMessage(failure));
+              });
+            }}
+          >
+            Cancel operation
+          </button>
+        )}
         {error && <ErrorBanner message={error} onDismiss={resetStatus} />}
         {done && <p className="text-sm text-success">{done}</p>}
 

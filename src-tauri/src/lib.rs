@@ -88,6 +88,7 @@ pub fn run() {
         .manage(commands::ExitGuard::default())
         .manage(AppState {
             store,
+            prepared_restore: Default::default(),
             registry: Registry::new(),
             results: ResultCache::new(),
         })

@@ -49,6 +49,19 @@ describe('TabBar', () => {
     expect(useTabs.getState().activeId).toBe(a);
   });
 
+  it('moves keyboard focus between tabs and announces the selection', async () => {
+    useTabs.getState().openQueryTab('c1', 'select 1', 'Query 1');
+    useTabs.getState().openQueryTab('c1', 'select 2', 'Query 2');
+    render(<TabBar />);
+    const selected = screen.getByRole('tab', { selected: true });
+    selected.focus();
+    fireEvent.keyDown(selected, { key: 'ArrowLeft' });
+    const first = screen.getByRole('tab', { name: 'Query 1' });
+    expect(first).toHaveFocus();
+    fireEvent.click(first);
+    await waitFor(() => expect(first).toHaveAttribute('aria-selected', 'true'));
+  });
+
   it('activates a tab on click', async () => {
     useConnections.setState({ items: [connection()] });
     useTabs.getState().openQueryTab('c1', 'select 1', 'Query 1');

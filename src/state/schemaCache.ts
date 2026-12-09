@@ -21,6 +21,8 @@ interface SchemaCacheState {
   get: (connectionId: string | null) => TableColumns[];
 }
 
+const requests = new Map<string, symbol>();
+
 export const useSchemaCache = create<SchemaCacheState>((set, get) => ({
   byConnection: {},
   loading: new Set(),
@@ -29,30 +31,40 @@ export const useSchemaCache = create<SchemaCacheState>((set, get) => ({
     const { byConnection, loading } = get();
     if (byConnection[connectionId] || loading.has(connectionId)) return;
 
+    const request = Symbol(connectionId);
+    requests.set(connectionId, request);
     set((s) => ({ loading: new Set(s.loading).add(connectionId) }));
     try {
       // `null` schema lets the driver pick its default (`public` on Postgres,
       // the single namespace on SQLite).
       const tables = await ipc.schemaSnapshot(connectionId, null);
+      if (requests.get(connectionId) !== request) return;
       set((s) => ({ byConnection: { ...s.byConnection, [connectionId]: tables } }));
     } catch {
       // A failed snapshot costs autocomplete, nothing else. Staying silent
       // beats an error banner over a feature the user did not ask for.
     } finally {
-      set((s) => {
-        const next = new Set(s.loading);
-        next.delete(connectionId);
-        return { loading: next };
-      });
+      if (requests.get(connectionId) === request) {
+        requests.delete(connectionId);
+        set((s) => {
+          const next = new Set(s.loading);
+          next.delete(connectionId);
+          return { loading: next };
+        });
+      }
     }
   },
 
-  invalidate: (connectionId) =>
+  invalidate: (connectionId) => {
+    requests.delete(connectionId);
     set((s) => {
       const next = { ...s.byConnection };
       delete next[connectionId];
-      return { byConnection: next };
-    }),
+      const loading = new Set(s.loading);
+      loading.delete(connectionId);
+      return { byConnection: next, loading };
+    });
+  },
 
   get: (connectionId) => (connectionId ? (get().byConnection[connectionId] ?? []) : []),
 }));

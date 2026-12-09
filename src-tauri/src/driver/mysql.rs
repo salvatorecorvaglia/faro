@@ -158,6 +158,26 @@ impl MySqlDriver {
 
 #[async_trait]
 impl Driver for MySqlDriver {
+    async fn validate_atomic_write(&self, table: &TableRef) -> Result<()> {
+        let engine: Option<Option<String>> = crate::sqlx::query_scalar(
+            "SELECT ENGINE FROM information_schema.tables WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND TABLE_TYPE = 'BASE TABLE'",
+        )
+        .bind(table.schema.as_deref().unwrap_or(&self.database))
+        .bind(&table.name)
+        .fetch_optional(&self.meta)
+        .await?;
+        if engine
+            .flatten()
+            .as_deref()
+            .is_some_and(|name| name.eq_ignore_ascii_case("InnoDB"))
+        {
+            return Ok(());
+        }
+        Err(crate::error::FaroError::Other(
+            "Managed edits and imports require an InnoDB table so Faro can roll back failed writes.".into(),
+        ))
+    }
+
     async fn snapshot_session(&self) -> Result<Option<Box<dyn Driver>>> {
         // Nontransactional tables cannot participate in an InnoDB snapshot.
         let unsupported: i64 = crate::sqlx::query_scalar(
@@ -460,6 +480,15 @@ impl Driver for MySqlDriver {
     /// `driver::fetch`.
     async fn query(&self, sql: &str, limit: u64, cancel: CancellationToken) -> Result<ResultSet> {
         super::fetch::fetch_capped_mysql(&self.pool, sql, limit, cancel).await
+    }
+
+    async fn stream_query(
+        &self,
+        sql: &str,
+        cancel: CancellationToken,
+        pages: super::PageSender,
+    ) -> Result<ResultSet> {
+        super::fetch::fetch_pages_mysql(&self.pool, sql, u64::MAX, cancel, Some(pages)).await
     }
 
     async fn execute(&self, sql: &str, cancel: CancellationToken) -> Result<ExecResult> {

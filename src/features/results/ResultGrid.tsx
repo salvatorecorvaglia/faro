@@ -40,6 +40,7 @@ export interface GridEditing {
  */
 export function ResultGrid({
   result,
+  clientSide = false,
   primaryKey = [],
   sort,
   onSortChange,
@@ -50,6 +51,7 @@ export function ResultGrid({
   editing,
 }: {
   result: ResultSet;
+  clientSide?: boolean;
   primaryKey?: string[];
   sort: SortState | null;
   onSortChange: (s: SortState | null) => void;
@@ -192,14 +194,15 @@ export function ResultGrid({
   );
 
   const setFilter = useCallback(
-    (column: string, patch: Partial<GridFilter>) => {
-      const existing = filters.find((f) => f.column === column);
+    (column: string, columnIndex: number | undefined, patch: Partial<GridFilter>) => {
+      const existing = filters.find((f) => f.column === column && f.columnIndex === columnIndex);
       const merged: GridFilter = {
         column,
+        ...(columnIndex === undefined ? {} : { columnIndex }),
         op: patch.op ?? existing?.op ?? 'contains',
         value: patch.value ?? existing?.value ?? '',
       };
-      const others = filters.filter((f) => f.column !== column);
+      const others = filters.filter((f) => f.column !== column || f.columnIndex !== columnIndex);
       // Drop a filter once it has neither a value nor a null-check operator,
       // so an emptied box stops constraining the result.
       const keep = merged.value !== '' || merged.op === 'isNull' || merged.op === 'isNotNull';
@@ -334,7 +337,8 @@ export function ResultGrid({
             />
             {renderedColumns.map((ci) => {
               const col = result.columns[ci]!;
-              const sorted = sort?.column === col.name;
+              const columnIndex = clientSide ? ci : undefined;
+              const sorted = sort?.column === col.name && sort.columnIndex === columnIndex;
               return (
                 <div
                   key={columnKeys[ci]}
@@ -351,11 +355,11 @@ export function ResultGrid({
                     opacity: dragCol === ci ? 0.4 : 1,
                   }}
                   title={`${col.name} · ${col.typeName}`}
-                  onClick={() => onSortChange(nextSort(sort, col.name))}
+                  onClick={() => onSortChange(nextSort(sort, col.name, columnIndex))}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      onSortChange(nextSort(sort, col.name));
+                      onSortChange(nextSort(sort, col.name, columnIndex));
                     }
                   }}
                   draggable
@@ -402,7 +406,10 @@ export function ResultGrid({
               </div>
               {renderedColumns.map((ci) => {
                 const col = result.columns[ci]!;
-                const f = filters.find((x) => x.column === col.name);
+                const columnIndex = clientSide ? ci : undefined;
+                const f = filters.find(
+                  (x) => x.column === col.name && x.columnIndex === columnIndex,
+                );
                 return (
                   <div
                     key={columnKeys[ci]}
@@ -413,7 +420,9 @@ export function ResultGrid({
                       className="shrink-0 bg-transparent text-2xs outline-none"
                       style={{ color: 'var(--text-faint)', width: 22 }}
                       value={f?.op ?? 'contains'}
-                      onChange={(e) => setFilter(col.name, { op: e.target.value as FilterOp })}
+                      onChange={(e) =>
+                        setFilter(col.name, columnIndex, { op: e.target.value as FilterOp })
+                      }
                       // Named per column: a screen reader otherwise hears the
                       // same "Filter operator" on every one of them.
                       aria-label={`Filter operator for ${col.name}`}
@@ -434,7 +443,7 @@ export function ResultGrid({
                       disabled={f?.op === 'isNull' || f?.op === 'isNotNull'}
                       placeholder="filter"
                       aria-label={`Filter ${col.name}`}
-                      onChange={(e) => setFilter(col.name, { value: e.target.value })}
+                      onChange={(e) => setFilter(col.name, columnIndex, { value: e.target.value })}
                     />
                   </div>
                 );

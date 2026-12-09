@@ -245,6 +245,7 @@ export function ResultPanel(props: ResultPanelProps) {
           />
         ) : mode === 'grid' ? (
           <ResultGrid
+            clientSide={clientSideSort}
             result={rows}
             primaryKey={primaryKey ?? []}
             sort={sort}

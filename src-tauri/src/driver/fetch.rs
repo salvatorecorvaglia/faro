@@ -35,7 +35,7 @@ use crate::model::{ColumnInfo, ResultSet, Value};
 /// returns binary values) or `crate::sqlx::raw_sql` (the simple protocol, which
 /// returns every value as the engine's own text).
 macro_rules! impl_fetch_capped {
-    ($name:ident, $pool:ty, $decode:path, $query:path) => {
+    ($name:ident, $pages_name:ident, $pool:ty, $decode:path, $query:path) => {
         /// Run `sql` and collect at most `limit` rows.
         ///
         /// The statement is passed through untouched, so anything the engine
@@ -45,6 +45,16 @@ macro_rules! impl_fetch_capped {
             sql: &str,
             limit: u64,
             cancel: CancellationToken,
+        ) -> Result<ResultSet> {
+            $pages_name(pool, sql, limit, cancel, None).await
+        }
+
+        pub async fn $pages_name(
+            pool: &$pool,
+            sql: &str,
+            limit: u64,
+            cancel: CancellationToken,
+            pages: Option<super::PageSender>,
         ) -> Result<ResultSet> {
             use crate::sqlx::{Column, Row, TypeInfo};
 
@@ -94,6 +104,17 @@ macro_rules! impl_fetch_capped {
                 }
 
                 let row: Vec<Value> = (0..columns.len()).map(|i| $decode(&row, i)).collect();
+                if let Some(sender) = &pages {
+                    if let Some(page) =
+                        super::take_full_page(&columns, &mut rows, &mut budget, &row)
+                    {
+                        tokio::select! {
+                            biased;
+                            _ = cancel.cancelled() => return Err(FaroError::Cancelled),
+                            sent = sender.send(page) => sent.map_err(|_| FaroError::Cancelled)?,
+                        }
+                    }
+                }
                 budget.push(&row)?;
                 rows.push(row);
             }
@@ -143,12 +164,14 @@ macro_rules! impl_fetch_capped {
 // `postgres::decode_text`.
 impl_fetch_capped!(
     fetch_capped_pg,
+    fetch_pages_pg,
     crate::sqlx::PgPool,
     crate::driver::postgres::decode_value,
     crate::sqlx::raw_sql
 );
 impl_fetch_capped!(
     fetch_capped_mysql,
+    fetch_pages_mysql,
     crate::sqlx::MySqlPool,
     crate::driver::mysql::decode_value,
     crate::sqlx::query

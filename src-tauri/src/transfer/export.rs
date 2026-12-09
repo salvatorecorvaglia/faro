@@ -242,8 +242,26 @@ where
 {
     let dialect = driver.dialect();
     let qualified = dialect.qualify(detail.table.schema.as_deref(), &detail.table.name);
-    let order = crate::sql::stable_order_by(&detail.primary_key, &detail.columns, dialect);
+    if detail.primary_key.is_empty()
+        || detail
+            .columns
+            .iter()
+            .any(|column| detail.primary_key.contains(&column.name) && column.nullable)
+    {
+        let sql = format!("SELECT {select_list} FROM {qualified}");
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+        let source = driver.stream_query(&sql, cancel, sender);
+        let sink = async {
+            while let Some(page) = receiver.recv().await {
+                state = on_page(state, page).await?;
+            }
+            Ok(state)
+        };
+        let (tail, state) = tokio::try_join!(source, sink)?;
+        return on_page(state, tail).await;
+    }
 
+    let order = crate::sql::stable_order_by(&detail.primary_key, &detail.columns, dialect);
     let mut offset = 0u64;
     let mut after: Option<String> = None;
     loop {
@@ -253,7 +271,7 @@ where
             .unwrap_or_default();
         let sql = format!("SELECT {select_list} FROM {qualified}{filter}{order}");
         let skip = if after.is_some() { 0 } else { offset };
-        let paged = dialect.paginate(&sql, batch + 1, skip);
+        let paged = dialect.paginate_generated(&sql, batch + 1, skip);
         let page = match driver.query(&paged, batch, cancel.clone()).await {
             Ok(page) => page,
             Err(FaroError::ResourceLimit(_)) if batch > 1 => {
@@ -419,6 +437,16 @@ pub fn write_file(
     options: &ExportOptions,
     dialect: Option<&dyn Dialect>,
 ) -> Result<u64> {
+    write_file_cancelled(path, result, options, dialect, None)
+}
+
+pub(crate) fn write_file_cancelled(
+    path: &Path,
+    result: &ResultSet,
+    options: &ExportOptions,
+    dialect: Option<&dyn Dialect>,
+    cancel: Option<&tokio_util::sync::CancellationToken>,
+) -> Result<u64> {
     // Checked before the file is created, so a refused export leaves nothing
     // behind that could be mistaken for a complete one.
     for row in &result.rows {
@@ -433,6 +461,9 @@ pub fn write_file(
         ExportFormat::Sql => write_sql(output.path(), result, options, dialect),
         ExportFormat::Xlsx => write_xlsx(output.path(), result, options),
     }?;
+    if cancel.is_some_and(|token| token.is_cancelled()) {
+        return Err(FaroError::Cancelled);
+    }
     output.commit()?;
     Ok(written)
 }
