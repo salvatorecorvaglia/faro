@@ -440,6 +440,7 @@ mod tests {
     #[tokio::test]
     async fn replacing_a_connection_retires_its_generation() {
         let temp = tempfile::tempdir().unwrap();
+        rusqlite::Connection::open(temp.path().join("test.db")).unwrap();
         let config = crate::model::ConnectionConfig {
             id: "c".into(),
             name: "test".into(),

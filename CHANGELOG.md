@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a privacy setting to pause query history and draft saving.
+- Add cancellation controls for backups, restores, and whole-table exports.
+
+### Changed
+
+- Stream SQL restores with a 64 MiB limit per statement. Restoring from the
+  preview runs the same private copy Faro inspected, even if the original
+  file changes.
+- Stream keyless table exports and backups from a single query in bounded
+  batches, preserving duplicate rows across batch boundaries.
+- Add arrow-key navigation to workspace tabs and make saved-query actions
+  available on keyboard focus.
+- Install the browser revisions selected by the Playwright lockfile in CI,
+  run dependency audits for releases, and share tested installer staging and
+  updater feed generation across workflows.
+- Refresh frontend and Rust dependencies, including Playwright 1.65.2,
+  Vite 8.4.2, and Calamine 0.40.0.
+
+### Fixed
+
+- Use the connected engine's SQL rules for Run Statement at Cursor. Stop
+  execution when the script safety check fails.
+- Require InnoDB for managed MySQL and MariaDB edits and imports so failed or
+  cancelled writes can roll back.
+- Cancel operations owned by a retired connection session, invalidate its
+  autocomplete cache, and require a table refresh before applying edits
+  after reconnecting.
+- Protect staged table edits during reload and import, and restore the
+  displayed sort and filter settings when a page request fails.
+- Preserve decimal precision when sorting and filtering query results, and
+  distinguish columns with duplicate names.
+- Show accurate backup scope and transfer availability. MongoDB page export
+  remains available, and the UI disables whole-collection export and
+  ClickHouse restore.
+- Create the SQLite fixture explicitly in the connection replacement
+  regression test so it runs on a clean checkout.
+
 ## [1.3.2] - 2026-12-02
 
 ### Changed
