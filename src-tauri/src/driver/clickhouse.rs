@@ -22,7 +22,8 @@ impl Dialect for ClickHouseDialect {
     }
 
     fn quote_ident(&self, ident: &str) -> String {
-        dialect::quote_backtick(ident)
+        // ClickHouse also interprets backslash escapes inside identifiers.
+        dialect::quote_backtick(&ident.replace('\\', "\\\\"))
     }
 
     fn paginate(&self, sql: &str, limit: u64, offset: u64) -> String {
@@ -769,6 +770,15 @@ fn decode_string(s: &str, inner: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn identifier_quoting_escapes_backslashes_and_backticks() {
+        assert_eq!(ClickHouseDialect.quote_ident("orders"), "`orders`");
+        assert_eq!(
+            ClickHouseDialect.quote_ident(r"dir\`name\"),
+            r"`dir\\``name\\`"
+        );
+    }
 
     #[test]
     fn streamed_rows_survive_chunk_boundaries_inside_utf8() {

@@ -15,6 +15,16 @@ use crate::model::{
 pub struct PostgresDialect;
 
 impl Dialect for PostgresDialect {
+    fn quote_string(&self, text: &str) -> String {
+        // An explicit escape string gives backslashes the same meaning
+        // regardless of the connection's standard_conforming_strings setting.
+        if text.contains('\\') {
+            format!("E{}", crate::model::quote_sql_string_backslash(text))
+        } else {
+            crate::model::quote_sql_string(text)
+        }
+    }
+
     fn snapshot_eq(&self, column: &str, value: &Value, _type_name: &str) -> String {
         match value {
             Value::Float(_) => {
@@ -968,6 +978,15 @@ fn parse_array(text: &str) -> Option<Vec<Option<String>>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn literal_quoting_is_independent_of_standard_conforming_strings() {
+        assert_eq!(PostgresDialect.quote_string("O'Brien"), "'O''Brien'");
+        assert_eq!(
+            PostgresDialect.literal(&Value::Text(r"folder\O'Brien\".into())),
+            r"E'folder\\O''Brien\\'"
+        );
+    }
 
     #[test]
     fn text_values_keep_a_natural_form_where_faro_has_one() {
