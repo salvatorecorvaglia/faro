@@ -7,9 +7,11 @@ on:
       - "**.md"
   pull_request:
     branches: [main]
+  workflow_dispatch:
   workflow_call:
     inputs:
       release:
+        description: Build and verify release artifacts after branch CI has passed
         type: boolean
         default: false
     secrets:
@@ -31,6 +33,7 @@ concurrency:
 
 jobs:
   frontend:
+    if: ${{ !inputs.release }}
     name: Frontend (Lint, Typecheck & Test)
     runs-on: ubuntu-24.04
     defaults:
@@ -103,6 +106,7 @@ jobs:
           if-no-files-found: ignore
 
   rust-lint:
+    if: ${{ !inputs.release }}
     name: Rust (Fmt & Clippy)
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -146,6 +150,7 @@ jobs:
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --no-deps -- -D warnings
 
   rust-test:
+    if: ${{ !inputs.release }}
     name: Rust Integration Tests
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -205,6 +210,7 @@ jobs:
           test -n "$(find src-tauri/target -name '*.rlib' -print -quit)"
 
   rust-unit:
+    if: ${{ !inputs.release }}
     name: Rust Unit Tests (${{ matrix.os }})
     env:
       RUSTC_WRAPPER: ${{ !startsWith(matrix.os, 'windows') && 'sccache' || '' }}
@@ -245,6 +251,7 @@ jobs:
           test -n "$(find src-tauri/target -name '*.rlib' -print -quit)"
 
   security-audit:
+    if: ${{ !inputs.release }}
     name: Security Audit
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -394,6 +401,7 @@ jobs:
           test -n "$(find src-tauri/target -name '*.rlib' -print -quit)"
 
   native-smoke:
+    if: ${{ !inputs.release }}
     timeout-minutes: 60
     name: Native smoke (${{ matrix.os }})
     strategy:
