@@ -87,7 +87,7 @@ services:
       retries: 20
 
   mongo:
-    image: mongo:8
+    image: mongo:9
     environment:
       GLIBC_TUNABLES: glibc.pthread.rseq=1
       MONGO_INITDB_ROOT_USERNAME: faro
