@@ -83,8 +83,14 @@ ehthumbs.db
 .Spotlight-V100
 .Trashes
 
+# Local runtime & deployment state
+/state/
+.update-state/
+
 # Browser validation artifacts
 playwright-report/
+blob-report/
+playwright/.cache/
 test-results/
 test-results-startup/
 
@@ -105,6 +111,8 @@ claude-settings.json
 .antigravitycli/
 .copilot/
 .codex/
+.agents/
+.opencode/
 .cagent/
 .cursor/
 .windsurf/
