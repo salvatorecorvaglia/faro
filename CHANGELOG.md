@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Update frontend and Rust dependencies, including Playwright `1.66.0`, Vite
+  `8.4.4`, Biome `2.6.11`, `rusqlite` `0.44.0`, and `rust_xlsxwriter` `0.106.0`.
+- Require successful CI for the tagged commit before building release
+  artifacts, allow manual CI runs, and add weekly Dependabot checks for Docker
+  Compose files.
+
+### Fixed
+
+- Escape backslashes when quoting ClickHouse identifiers and PostgreSQL string
+  literals.
+
 ## [1.4.0] - 2026-12-11
 
 ### Added
