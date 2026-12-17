@@ -2,6 +2,21 @@
   <img src="resources/faro.svg" alt="Faro logo" width="96" height="96">
 </p>
 
+<p align="center">
+  <a href="https://github.com/salvatorecorvaglia/faro/releases/latest"><img src="https://img.shields.io/github/v/release/salvatorecorvaglia/faro?label=release&style=flat-square&labelColor=14161b&color=397dbf" alt="Release"></a>
+  <a href="https://github.com/salvatorecorvaglia/faro/releases"><img src="https://img.shields.io/github/downloads/salvatorecorvaglia/faro/total?label=downloads&style=flat-square&labelColor=14161b&color=449160" alt="Downloads"></a>
+  <a href="https://github.com/salvatorecorvaglia/faro"><img src="https://img.shields.io/github/stars/salvatorecorvaglia/faro?label=stars&logo=github&logoColor=white&style=flat-square&labelColor=14161b&color=af7928" alt="Stars"></a>
+  <a href="https://github.com/salvatorecorvaglia/faro/commits/main"><img src="https://img.shields.io/github/last-commit/salvatorecorvaglia/faro?label=last%20commit&style=flat-square&labelColor=14161b&color=c3437b" alt="Last commit"></a>
+  <a href="https://github.com/salvatorecorvaglia/faro/blob/main/LICENSE"><img src="https://img.shields.io/github/license/salvatorecorvaglia/faro?label=license&style=flat-square&labelColor=14161b&color=6850d8" alt="License"></a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Windows-x64-397dbf?style=flat-square&labelColor=14161b" alt="Windows x64">
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-c3437b?style=flat-square&labelColor=14161b&logo=apple&logoColor=white" alt="macOS Apple Silicon | Intel">
+  <img src="https://img.shields.io/badge/Linux-x64%20%7C%20ARM64-af7928?style=flat-square&labelColor=14161b&logo=linux&logoColor=white" alt="Linux x64 | ARM64">
+  <img src="https://img.shields.io/badge/built%20with-Rust%20%C2%B7%20Tauri%20%C2%B7%20React-6850d8?style=flat-square&labelColor=14161b" alt="Built with Rust · Tauri · React">
+</p>
+
 # Faro
 
 **Fast, clean, cross-platform database client**
