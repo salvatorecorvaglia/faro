@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Require successful CI for the tagged commit before building release
   artifacts, allow manual CI runs, and add weekly Dependabot checks for Docker
   Compose files.
+- Expand `.gitignore` to exclude local runtime and deployment state, Playwright
+  blob reports and caches, and agent tooling directories.
 
 ### Fixed
 
