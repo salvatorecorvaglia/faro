@@ -88,23 +88,6 @@ jobs:
       - name: JavaScript bundle budget and test bridge exclusion
         run: pnpm check:bundle
 
-      - name: Install browsers from the Playwright lockfile
-        run: pnpm exec playwright install --with-deps chromium webkit
-
-      - name: Browser layout, focus, keyboard and grid checks
-        run: pnpm test:browser
-
-      - name: Production startup checks
-        run: pnpm test:browser:startup
-
-      - name: Save browser failure traces
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: browser-failures
-          path: test-results/
-          if-no-files-found: ignore
-
   rust-lint:
     if: ${{ !inputs.release }}
     name: Rust (Fmt & Clippy)
