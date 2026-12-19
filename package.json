@@ -3,6 +3,9 @@
   "private": true,
   "version": "1.4.0",
   "type": "module",
+  "engines": {
+    "node": ">=24.15.0"
+  },
   "packageManager": "pnpm@12.23.0",
   "description": "Fast, clean, cross-platform database client",
   "icon": "resources/faro.svg",
