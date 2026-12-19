@@ -336,3 +336,50 @@ footer {
     gap: 14px;
   }
 }
+
+.actions {
+  flex-wrap: wrap;
+}
+.actions a.platforms {
+  background: transparent;
+  border: none;
+  padding: 8px;
+  color: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+dialog.downloads {
+  margin: auto;
+  width: min(360px, 92vw);
+  padding: 24px;
+  background: #151922;
+  border: 1px solid #414958;
+  border-radius: 16px;
+  color: #fff;
+  text-align: left;
+}
+.downloads::backdrop {
+  background: #000a;
+}
+.downloads form {
+  float: right;
+}
+.downloads button {
+  background: transparent;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+  padding: 4px;
+}
+.downloads a {
+  display: block;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #252d3b;
+  color: inherit;
+}
+.downloads a:hover, .downloads a:focus-visible {
+  background: #38455b;
+}
