@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a GitHub Pages site with a list of supported databases and screenshots of
+  the SQL editor and command palette.
+
 ### Changed
 
 - Update frontend and Rust dependencies, including Playwright `1.66.0`, Vite
