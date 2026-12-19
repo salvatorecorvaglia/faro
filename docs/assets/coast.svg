@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 620" preserveAspectRatio="none">
+<title>Faro lighthouse overlooking a coastal inlet at night</title><defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#080e19"/><stop offset=".6" stop-color="#16325a"/><stop offset=".74" stop-color="#507396"/><stop offset="1" stop-color="#080e19"/></linearGradient>
+ <linearGradient id="ray"><stop stop-color="#ffd47a" stop-opacity="0"/><stop offset="1" stop-color="#ffe4a0" stop-opacity=".55"/></linearGradient>
+ <radialGradient id="light"><stop stop-color="#fffad7"/><stop offset=".16" stop-color="#ffbf54" stop-opacity=".6"/><stop offset="1" stop-color="#ffba52" stop-opacity="0"/></radialGradient>
+ <pattern id="stars" width="317" height="181" patternUnits="userSpaceOnUse" fill="#fff"><circle cx="53" cy="122" r="1"/><circle cx="117" cy="42" r=".7"/><circle cx="212" cy="83" r="1.2"/><circle cx="277" cy="32" r=".5"/><circle cx="188" cy="163" r=".6"/><circle cx="15" cy="65" r=".5"/></pattern>
+</defs>
+<path fill="url(#sky)" d="M0 0h1440v620H0z"/>
+<path fill="url(#stars)" opacity=".55" d="M0 0h1440v400H0z"/>
+<path fill="#102340" d="M0 306l89 49 34-6 69 44 38-5 111 58H0zm1440 26-95 34-51-5-155 87h301z"/>
+<path fill="#0b182c" d="M0 363l69 8 73 47 30-3 80 38H0zm1440 24-89 16-57-14-97 61h243z"/>
+<path fill="url(#ray)" d="M870 94l413 153-413 37Z"/>
+<path fill="url(#ray)" transform="translate(2566) scale(-1 1)" d="M1110 182l173 65-173 19Z"/>
+<g transform="translate(1283 247)">
+ <path fill="#c8d6e8" d="M-14 16h28l14 141h-56z"/>
+ <path fill="#bb5048" d="M-16 40h32l3 28h-38zm-6 56h44l3 29h-50z"/>
+ <path fill="#071328" opacity=".55" d="M0 16h14l14 141H0z"/>
+ <path fill="#081426" d="M-24 10h48v8h-48zm3-20L0-27l21 17zm19-24h4v11h-4zM-5 132h10v25H-5z"/>
+ <circle r="83" fill="url(#light)"/><rect x="-13" y="-9" width="26" height="18" fill="#fff4b1"/>
+</g>
+<path fill="#080e19" d="M1440 383l-63 25-67-18-67 15-33 42-65 19-25 154h320zM0 430l36-5 76 41 94 27 60 127H0z"/>
+<path stroke="#87b2dc" opacity=".45" d="M95 455h94m-68 7h30m-2 12h114m910-17h39m-75 22h45"/>
+</svg>
