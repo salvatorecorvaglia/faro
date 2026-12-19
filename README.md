@@ -105,6 +105,6 @@ Distributed under the MIT License. See [LICENSE](LICENSE) for more information.
 
 ## Project website
 
-The standalone landing page lives in [docs](docs/index.html). Open `docs/index.html` directly to preview it. The screenshots show Faro with fictional data.
+The standalone landing page lives in [site](site/index.html). Open `site/index.html` directly to preview it. The screenshots show Faro with fictional data.
 
-To publish after merging into `main`, open **Settings → Pages**, choose **Deploy from a branch**, select **main** and **/docs**, then save. GitHub Pages serves the site at `https://salvatorecorvaglia.github.io/faro/`. No desktop build is required.
+To publish after merging into `main`, open **Settings → Pages**, choose **GitHub Actions** as the source, then run the **Pages** workflow on `main`. GitHub Pages serves the site at `https://salvatorecorvaglia.github.io/faro/`. No desktop build is required.
