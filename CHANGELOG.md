@@ -9,12 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Suggest downloads on the website based on the visitor’s operating system
+  and CPU architecture.
 - Add a GitHub Pages site with a list of supported databases and screenshots of
   the SQL editor and command palette.
 
 ### Changed
 
-- Update frontend and Rust dependencies, including Playwright `1.66.0`, Vite
+- Require Node.js `24.15.0` or later.
+- Update TypeScript to `7.1.2`.
+- Deploy the GitHub Pages site from `site/` with GitHub Actions.
+- Update frontend and Rust dependencies, including Playwright `1.66.1`, Vite
   `8.4.4`, Biome `2.6.11`, `rusqlite` `0.44.0`, and `rust_xlsxwriter` `0.106.0`.
 - Require successful CI for the tagged commit before building release
   artifacts, allow manual CI runs, and add weekly Dependabot checks for Docker
