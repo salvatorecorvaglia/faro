@@ -172,14 +172,14 @@ jobs:
 
       - name: Start Test Database Services
         id: databases
-        run: docker compose -f tests/docker-compose.test.yml up -d --wait --wait-timeout 300
+        run: docker compose -f tests/compose.yaml up -d --wait --wait-timeout 300
 
       - name: Diagnose Database Startup Failure
         if: ${{ failure() && steps.databases.outcome == 'failure' }}
         run: |
           uname -a
-          docker compose -f tests/docker-compose.test.yml ps -a
-          docker compose -f tests/docker-compose.test.yml logs --no-color --tail=200
+          docker compose -f tests/compose.yaml ps -a
+          docker compose -f tests/compose.yaml logs --no-color --tail=200
 
       - name: Seed Test Databases
         run: ./scripts/seed.sh

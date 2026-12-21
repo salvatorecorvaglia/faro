@@ -131,7 +131,7 @@ Backend integration tests live in `src-tauri/tests/` (including live database en
 1. **Start test containers**:
 
    ```bash
-   docker compose -f tests/docker-compose.test.yml up -d
+   docker compose -f tests/compose.yaml up -d
    ```
 
 2. **Seed database fixtures**:
