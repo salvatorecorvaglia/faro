@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Compose files.
 - Expand `.gitignore` to exclude local runtime and deployment state, Playwright
   blob reports and caches, and agent tooling directories.
+- Rename the test Docker Compose file to `tests/compose.yaml` and update CI,
+  scripts, documentation, and live-engine tests to use it.
 
 ### Fixed
 
