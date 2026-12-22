@@ -380,6 +380,7 @@ dialog.downloads {
   background: #252d3b;
   color: inherit;
 }
-.downloads a:hover, .downloads a:focus-visible {
+.downloads a:hover,
+.downloads a:focus-visible {
   background: #38455b;
 }
