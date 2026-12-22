@@ -215,12 +215,16 @@ jobs:
     env:
       RUSTC_WRAPPER: ${{ !startsWith(matrix.os, 'windows') && 'sccache' || '' }}
       SCCACHE_GHA_ENABLED: ${{ !startsWith(matrix.os, 'windows') && 'true' || 'false' }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+            runner: macos-15-intel
+          - os: windows-latest
+            runner: windows-latest
 
     steps:
       - name: Checkout repository
@@ -293,10 +297,12 @@ jobs:
       matrix:
         include:
           - platform: "macos-15"
+            runner: "macos-15-intel"
             target: "aarch64-apple-darwin"
             args: "--target aarch64-apple-darwin"
             updater-platform: darwin-aarch64
           - platform: "macos-15"
+            runner: "macos-15-intel"
             target: "x86_64-apple-darwin"
             args: "--target x86_64-apple-darwin"
             updater-platform: darwin-x86_64
@@ -313,7 +319,7 @@ jobs:
             args: ""
             updater-platform: windows-x86_64
 
-    runs-on: ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner || matrix.platform }}
     timeout-minutes: 40
     steps:
       - name: Checkout repository
@@ -407,8 +413,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, windows-2022, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
+        include:
+          - os: macos-15
+            runner: macos-15-intel
+          - os: windows-2022
+            runner: windows-2022
+          - os: ubuntu-24.04
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     env:
       RUSTC_WRAPPER: ""
       SCCACHE_GHA_ENABLED: "false"
