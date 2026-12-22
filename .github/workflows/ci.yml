@@ -320,7 +320,7 @@ jobs:
             updater-platform: windows-x86_64
 
     runs-on: ${{ matrix.runner || matrix.platform }}
-    timeout-minutes: 40
+    timeout-minutes: ${{ startsWith(matrix.platform, 'macos') && 90 || 40 }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
