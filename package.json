@@ -42,7 +42,7 @@
     "@tauri-apps/plugin-updater": "^2.14.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-resizable-panels": "^4.27.5",
+    "react-resizable-panels": "^4.27.6",
     "sql-formatter": "^15.10.1",
     "zustand": "^5.1.0"
   },
