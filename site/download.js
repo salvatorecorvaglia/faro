@@ -9,11 +9,11 @@ void (async () => {
     (platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const os = mobile
     ? null
-    : /^Win/.test(platform)
+    : /^Win/i.test(platform)
       ? 'Windows'
-      : /^Mac/.test(platform)
+      : /^Mac/i.test(platform)
         ? 'macOS'
-        : /^Linux/.test(platform)
+        : /^Linux/i.test(platform)
           ? 'Linux'
           : null;
 
