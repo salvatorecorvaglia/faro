@@ -25,7 +25,7 @@ tauri-plugin-process = "2.4.0"
 # caching a result costs no second copy of its rows.
 serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde_json = "1.0.157"
-thiserror = "2"
+thiserror = "2.0.27"
 
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-util = "0.7.20"
