@@ -24,8 +24,8 @@ tauri-plugin-process = "2.4.0"
 # `rc` lets a command return an `Arc` it also keeps in the result cache, so
 # caching a result costs no second copy of its rows.
 serde = { version = "1.0.230", features = ["derive", "rc"] }
-serde_json = "1.0.157"
-thiserror = "2.0.27"
+serde_json = "1.0.158"
+thiserror = "2.0.28"
 
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 tokio-util = "0.7.20"
@@ -46,7 +46,7 @@ rusqlite = { version = "0.44.0", features = ["bundled", "column_decltype"] }
 keyring = "4"
 
 time = { version = "0.3", features = ["large-dates", "parsing"] }
-uuid = { version = "1.29.3", features = ["v4", "serde"] }
+uuid = { version = "1.30.1", features = ["v4", "serde"] }
 # Arbitrary-precision decimals. Version tracks sqlx's, so the `BigDecimal`
 # decoded out of a row is the same type this crate names.
 bigdecimal = "0.4.11"
@@ -69,7 +69,7 @@ bson = { version = "3.1.0", features = ["serde", "serde_json-1"] }
 # talks to the HTTP interface directly.
 # reqwest 0.13 calls the rustls feature "rustls", not "rustls-tls"; `query` is
 # what allows the ClickHouse settings to be passed as URL parameters.
-reqwest = { version = "0.13", default-features = false, features = ["rustls", "query"] }
+reqwest = { version = "0.13.6", default-features = false, features = ["rustls", "query"] }
 
 # SQL Server. tiberius is not sqlx: it has no pool of its own and needs a
 # tokio-util compat layer over the socket, so bb8 supplies the pooling.
