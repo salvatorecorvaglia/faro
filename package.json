@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=24.15.0"
   },
-  "packageManager": "pnpm@12.23.0",
+  "packageManager": "pnpm@12.31.0",
   "description": "Fast, clean, cross-platform database client",
   "icon": "resources/faro.svg",
   "scripts": {
