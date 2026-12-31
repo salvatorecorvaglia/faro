@@ -49,13 +49,6 @@ where
         .map_err(|e| FaroError::Keychain(format!("the keychain call did not finish: {e}")))
 }
 
-// Async so it runs off the main thread: Tauri executes a synchronous command
-// on the thread that also drives the window.
-#[tauri::command]
-pub async fn list_connections(state: State<'_, AppState>) -> Result<Vec<ConnectionConfig>> {
-    state.store.list_connections()
-}
-
 #[tauri::command]
 pub async fn list_connection_status(state: State<'_, AppState>) -> Result<Vec<ConnectionStatus>> {
     let configs = state.store.list_connections()?;
@@ -253,11 +246,6 @@ pub async fn disconnect(state: State<'_, AppState>, id: String) -> Result<()> {
     let _lifecycle = state.registry.lifecycle(&id).await;
     state.registry.remove(&id).await;
     Ok(())
-}
-
-#[tauri::command]
-pub async fn connected_ids(state: State<'_, AppState>) -> Result<Vec<String>> {
-    Ok(state.registry.connected_ids().await)
 }
 
 /// Reported to the UI so it can warn that passwords will not persist.

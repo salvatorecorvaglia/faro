@@ -253,10 +253,6 @@ impl Registry {
         self.drivers.read().await.contains_key(connection_id)
     }
 
-    pub async fn connected_ids(&self) -> Vec<String> {
-        self.drivers.read().await.keys().cloned().collect()
-    }
-
     /// Close and forget a connection, cancelling anything still running on it.
     pub async fn remove(&self, connection_id: &str) {
         // Guard dropped before the await; see the note in `insert`.

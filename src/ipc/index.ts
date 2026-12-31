@@ -66,8 +66,6 @@ export function errorMessage(e: unknown): string {
 
 // -- Connections -----------------------------------------------------------
 
-export const listConnections = () => invoke<ConnectionConfig[]>('list_connections');
-
 export const listConnectionStatus = () => invoke<ConnectionStatus[]>('list_connection_status');
 
 /**
@@ -87,8 +85,6 @@ export const disconnect = (id: string) => invoke<void>('disconnect', { id });
 
 export const testConnection = (config: ConnectionConfig, password?: string) =>
   invoke<void>('test_connection', { config, password });
-
-export const connectedIds = () => invoke<string[]>('connected_ids');
 
 export const keychainAvailable = () => invoke<boolean>('keychain_available');
 
