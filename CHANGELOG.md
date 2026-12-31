@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Update CodeMirror and the virtualized list dependencies.
+- Remove unused IPC commands for listing saved and active connections.
+- Update pnpm to `12.31.0` and Biome to `2.6.12`.
+
+### Security
+
+- Update `zbus` to `5.19.1` to address `RUSTSEC-2026-0724`.
+
 ## [1.4.1] - 2026-12-23
 
 ### Added
