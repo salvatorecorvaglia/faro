@@ -135,19 +135,26 @@ jobs:
       - name: Verify build identities, checksums and updater signatures
         run: |
           node scripts/release-assets.mjs prepare
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v version="$version" '
+            /^##[[:space:]]/ { selected = ($2 == "[" version "]"); next }
+            selected { print }
+          ' CHANGELOG.md > "$notes"
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "::error::Missing or empty CHANGELOG.md section for $GITHUB_REF_NAME"
+            exit 1
+          fi
       - name: Publish the verified installers and feed
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          version="${GITHUB_REF_NAME#v}"
           notes="$RUNNER_TEMP/release-notes.md"
-          awk -v version="$version" '
-            /^## / { heading=$2; gsub(/[][]/, "", heading); selected=(heading==version); next }
-            selected { print }
-          ' CHANGELOG.md > "$notes"
-          if ! grep -q '[^[:space:]]' "$notes"; then printf 'Faro %s\n' "$GITHUB_REF_NAME" > "$notes"; fi
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Faro $GITHUB_REF_NAME" --notes-file "$notes"
           fi
