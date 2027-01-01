@@ -35,7 +35,7 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.44.5",
     "@lezer/highlight": "^1.2.5",
-    "@tanstack/react-virtual": "^3.15.6",
+    "@tanstack/react-virtual": "^3.15.7",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-process": "^2.4.0",
