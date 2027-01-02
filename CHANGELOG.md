@@ -9,9 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Update CodeMirror and the virtualized list dependencies.
+- Update CodeMirror and the virtualized list dependencies, including
+  `@tanstack/react-virtual` `3.15.7`.
+- Update Rust dependencies, including `thiserror` `2.0.30`, `async-trait`
+  `0.1.96`, and `rust_xlsxwriter` `0.109.0`.
 - Remove unused IPC commands for listing saved and active connections.
-- Update pnpm to `12.31.0` and Biome to `2.6.12`.
+- Update pnpm to `12.31.0` and Biome to `2.6.12`, and add the Biome schema
+  reference to `biome.json`.
+- Configure Dependabot cooldowns, grouped minor and patch updates, scoped commit
+  messages, and keep test database major upgrades in individual pull requests.
+- Fail release publication when `CHANGELOG.md` has no section for the release
+  tag.
 
 ### Security
 
